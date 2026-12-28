@@ -66,27 +66,88 @@
 
 ## 아키텍처
 
-![BE-commerce 아키텍처: 유입 계층, 결제 코어, Outbox, 후속 도메인과 운영 계층](docs/images/architecture.svg)
+<!-- archdeck:figure -->
+<a href="README-diagrams/system.svg#gh-light-mode-only"><img alt="BE-commerce 전체 구조" src="README-diagrams/system.svg"></a><a href="README-diagrams/system.dark.svg#gh-dark-mode-only" style="display:none"><img alt="BE-commerce 전체 구조" src="README-diagrams/system.dark.svg"></a>
+
+<details><summary>dg</summary>
+
+```dg
+fig system "BE-commerce 전체 구조" box=row
+cols c1 c2 c3 c4 c5
+rows r1 r2 r3
+node buyer "구매자" "스토어프론트" col=c1 row=r1 icon=screen
+node admin "운영자" "백오피스" col=c1 row=r2 icon=tabler:user-shield
+node gate "유입 제어" "인증 · 요청 제한" col=c2 row=r2 icon=gateway
+node pw "포인트 · 월렛" "복합결제" col=c3 row=r1 icon=tabler:wallet
+node order "주문" "체크아웃 사가" col=c3 row=r2 icon=server
+node pay "결제" "승인 · 취소 · 웹훅" col=c4 row=r2 icon=tabler:credit-card
+node pg "PG" "외부 결제사" col=c5 row=r2 icon=tabler:cloud
+node redis "Redis" "토큰 · 대기열" col=c2 row=r3 icon=logo:redis
+node kafka "Kafka" "외부 소비자용" col=c3 row=r3 icon=logo:apachekafka
+node db "MySQL" "도메인 · Outbox" col=c4 row=r3 icon=storage
+node worker "worker" "복구 · 정산 배치" col=c5 row=r3 icon=tabler:clock
+zone app "Spring Modulith 앱" kind=ours : gate order pay pw
+buyer -> gate k=sync
+admin -> gate k=sync
+gate -> order k=sync
+gate -> redis k=data
+order -> pw "차감 · 환불" k=sync
+order -> pay "승인" k=sync
+pay -> pg "승인 · 조회" k=sync
+pay -> db k=data
+db -> kafka "발행" k=evt
+worker -> pg "UNKNOWN 조회" k=sync
+worker -> db "확정" k=data
+legend line sync "요청"
+legend line data "쓰기"
+legend line evt "이벤트"
+```
+
+</details>
+<!-- /archdeck:figure -->
 
 - 모듈형 모놀리스로 시작해 도메인 경계를 코드와 테스트로 강제한다
 - 모듈 간 결합은 공개 API와 도메인 이벤트로 제한한다
 - Spring Modulith의 `ModularityTests`가 잘못된 의존성을 빌드 단계에서 찾는다
+- `worker`는 앱과 같은 이미지를 `worker` 프로파일로 띄운 배치 전용 프로세스이다([ADR-029](docs/adr/ADR-029-deployment-unit-vs-service-boundary.md))
+- Kafka 발행은 `kafka` 프로파일에서만 켜진다. 꺼져 있어도 아래 후속 처리는 앱 안에서 그대로 돈다
 
-```text
-클라이언트
-   │
-   ├─ 인증 · 유입 제어 · 대기열
-   │
-   ▼
-주문 ── 체크아웃 사가 ── 결제 ── PG 어댑터
-                           │
-                           ▼
-                 Transactional Outbox
-                           │
-          ┌────────────────┼────────────────┐
-          ▼                ▼                ▼
-       원장·에스크로    정산·대사       알림·FDS·분쟁
+결제 승인·취소 이벤트를 받는 모듈
+
+<!-- archdeck:figure -->
+<a href="README-diagrams/events.svg#gh-light-mode-only"><img alt="결제가 끝난 뒤" src="README-diagrams/events.svg"></a><a href="README-diagrams/events.dark.svg#gh-dark-mode-only" style="display:none"><img alt="결제가 끝난 뒤" src="README-diagrams/events.dark.svg"></a>
+
+<details><summary>dg</summary>
+
+```dg
+fig events "결제가 끝난 뒤" box=row
+cols c1 c2 c3 c4 c5
+rows r1 r2 r3 r4 r5 r6
+node pay "결제" "승인 · 취소" col=c1 row=r4 icon=tabler:credit-card
+node box "Outbox" "같은 트랜잭션" col=c2 row=r4 icon=storage
+node recon "대사" "PG 기록과 비교" col=c3 row=r1 icon=tabler:file-diff
+node fraud "FDS" "사후 심사" col=c3 row=r2 icon=tabler:shield-check
+node noti "알림 · 영수증" "멱등 소비" col=c3 row=r3 icon=tabler:bell
+node escrow "에스크로" "구매확정까지 보류" col=c3 row=r5 icon=tabler:lock
+node settle "정산" "수수료 · 지급" col=c4 row=r6 icon=tabler:calculator
+node disp "분쟁" "차지백" col=c5 row=r2 icon=tabler:gavel
+node ledger "원장" "차변 = 대변" col=c5 row=r4 icon=tabler:scale
+pay -> box k=data
+box -> recon k=evt
+box -> fraud k=evt
+box -> noti k=evt
+box -> ledger k=evt
+box -> escrow k=evt
+box -> settle k=evt
+escrow -> settle "구매확정" k=evt
+settle -> ledger "지급 완료" k=evt
+disp -> ledger "패소" k=evt
+legend line data "쓰기"
+legend line evt "이벤트"
 ```
+
+</details>
+<!-- /archdeck:figure -->
 
 주요 모듈
 
