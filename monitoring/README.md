@@ -57,7 +57,7 @@ prometheus는 `host.docker.internal:8080`을 스크레이프하므로 앱은 호
 | PaymentSuccessRateLow | 최근 5분 결제 성공률 < 95% (5m 지속) | critical |
 | CompensationExhausted | 최근 10분 내 보상 재시도 소진 > 0 | critical |
 | UnknownPaymentAging | 미확정 결제 최고 경과 > 600초 (5m 지속) | critical |
-| DeadlockRetrySpike | 멱등키 데드락 재시도 > 10회/분 (5m 지속) | warning |
+| DeadlockRetrySpike | 방송 특가 주문, 결제, 취소의 데드락 재시도 > 10회/분 (5m 지속) | warning |
 | ReconPendingBacklog | 대사 PENDING 최고 경과 > 900초 (5m 지속) | warning |
 
 > 성공률 알림은 트래픽이 없으면 분모가 0(0/0=NaN)이라 발화하지 않는다. 유휴 시 오탐이 없다.

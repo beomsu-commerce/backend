@@ -55,7 +55,7 @@ public class CheckoutController {
         long userId = Long.parseLong(principal.getName());
         // 남은 시간을 받은 순간의 서버 시계로 마감 시각으로 바꾼다. 멱등 처리보다 앞에서 계산해 대기 시간도 셈에 넣는다.
         Long deadlineMs = serverDeadlineMs(requestTimeoutMs, AppClock.clock().millis());
-        CheckoutResult result = idempotencyService.execute(
+        CheckoutResult result = idempotencyService.executeRetryingDeadlock(
                 idempotencyKey, PATH, "POST", request, CheckoutResult.class,
                 () -> checkoutService.confirm(
                         request.orderNo(), request.paymentKey(),

@@ -44,7 +44,7 @@ public class SpecialPriceOrderPlacement {
      */
     public PlacedOrder place(long userId, long productId, long unitPrice, String idempotencyKey) {
         Request requestBody = new Request(userId, productId, unitPrice);
-        CreateOrderResult result = idempotencyService.execute(idempotencyKey, API_PATH, HTTP_METHOD,
+        CreateOrderResult result = idempotencyService.executeRetryingDeadlock(idempotencyKey, API_PATH, HTTP_METHOD,
                 requestBody, CreateOrderResult.class,
                 () -> checkoutService.createSpecialPriceOrder(userId, productId, unitPrice));
         return new PlacedOrder(result.orderNo(), result.totalAmount(), result.expiresAt());

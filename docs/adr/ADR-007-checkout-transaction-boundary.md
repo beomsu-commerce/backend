@@ -81,6 +81,7 @@
 - 같은 시도 안의 재전송(`ResilientPgClient`)은 같은 커맨드 객체를 그대로 재사용해 키가 유지된다(#395와 충돌하지 않는다).
 - 데드락 재시도(`IdempotencyService`, 근거는 그 클래스 javadoc과 `docs/performance/README.md` 204-211)가 `confirm`을 처음부터 다시 돌려도 재실행이 PG를 같은 시도로 두 번 부르지 않는다.
   → `resolvePendingAttempt`와 `order.startPayment()`의 조건부 전이가 이미 확정된 시도의 재승인을 막는다.
+  → 취소는 이 재시도를 타지 않는다(#597). 다시 돌면 줄어든 잔액으로 새 취소를 계획해 두 번 환불한다. 롤백된 단계(장부 반영, 정산)만 다시 한다.
 
 ### 사가로 쪼개면 잃는 것
 

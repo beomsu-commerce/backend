@@ -17,6 +17,7 @@ import com.beomsu.becommerce.payment.pg.PgCancelCommand;
 import com.beomsu.becommerce.payment.pg.PgCancelResult;
 import com.beomsu.becommerce.payment.pg.PgClient;
 import com.beomsu.becommerce.payment.pg.PgQueryResult;
+import com.beomsu.becommerce.shared.DeadlockRetry;
 import com.beomsu.becommerce.shared.Money;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
@@ -281,8 +282,10 @@ public class PaymentService {
             throw CancelFailures.classify(e);
         }
         // 반영 단계는 거절을 값으로 돌려준다. 여기는 트랜잭션 밖이라 던져도 바깥 트랜잭션에 표시가 남지 않는다
-        PaymentCancelTx.ApplyResult applied = cancelTx.apply(
-                target.paymentKey(), target.cancelSeq(), cancelAmount, reason, result);
+        // 교착으로 롤백되면 같은 PG 결과로 반영만 다시 한다. 순번으로 한 번만 반영된다(#597)
+        PaymentCancelTx.ApplyResult applied = DeadlockRetry.run(
+                () -> cancelTx.apply(target.paymentKey(), target.cancelSeq(), cancelAmount, reason, result),
+                () -> meterRegistry.counter("cancel.deadlock.retry", "step", "ledger").increment());
         if (applied == PaymentCancelTx.ApplyResult.ALREADY_APPLIED) {
             throw new PaymentException("CANCEL_IN_PROGRESS", "같은 결제의 다른 취소가 먼저 끝났습니다. 주문을 다시 조회하세요.");
         }

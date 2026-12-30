@@ -136,8 +136,8 @@ class CancelTx {
     }
 
     /**
-     * Phase 3 — 정산(짧은 tx). 카드 취소가 끝난 뒤 내부 자원을 되돌린다. 포인트·월렛 환불과 적립 회수는
-     * orderNo 멱등이라, Phase 2와 3 사이에서 앱이 죽어 재시도로 다시 들어와도 이중 환불되지 않는다.
+     * Phase 3 — 정산(짧은 tx). 카드 취소가 끝난 뒤 내부 자원을 되돌린다. 포인트·월렛 환불은 멱등이 아니다.
+     * 커밋된 정산을 다시 부르지 않는다. 교착으로 롤백된 정산은 같은 계획으로 다시 불러도 된다.
      */
     @Transactional
     public CancelResult settle(String orderNo, Plan plan) {
@@ -152,6 +152,24 @@ class CancelTx {
         // 저장은 그대로 두어 flush 가 두 번이어도 무방하다.
         order.markCancelAttempted();
         orderRepository.saveAndFlush(order);
+
+        // 계획한 뒤 다른 취소의 정산이 이미 끝났으면 버전 충돌 없이 여기까지 온다. 그 취소가 같은 포인트나 월렛을
+        // 돌려줬으면 옛 계획대로 또 돌려주지 않는다. 환불 메서드에는 상한이 없다(#597).
+        long pointLeft = pointService.refundableAmount(orderNo);
+        long walletLeft = walletService.refundableAmount(orderNo);
+        if (pointLeft < alloc.fromPoint() || walletLeft < alloc.fromWallet()) {
+            if (alloc.fromCard() == 0) {
+                throw new OrderException("CANCEL_STATE_MISMATCH",
+                        "같은 주문의 다른 취소가 먼저 끝났습니다. 주문을 다시 조회해 주세요.");
+            }
+            if (plan.orderItemId() != null) {
+                throw new OrderException("CANCEL_STATE_MISMATCH",
+                        "같은 주문의 다른 취소와 겹쳐 취소를 마무리하지 못했습니다. 고객센터에 문의해 주세요.");
+            }
+            // 카드는 이미 환불됐다. 여기서 멈추면 전액 취소인 주문이 PAID 로 남아 풀 길이 없다. 남은 만큼만 돌려주고 마친다
+            alloc = new RefundAllocation(Math.min(pointLeft, alloc.fromPoint()),
+                    Math.min(walletLeft, alloc.fromWallet()), alloc.fromCard());
+        }
 
         // 줄 취소를 환불보다 먼저 반영한다. 이미 취소된 줄이면 여기서 멈춰 환불(비멱등)이 두 번 나가지 않는다.
         OrderItem canceledLine = null;
@@ -183,7 +201,8 @@ class CancelTx {
         long refundedMoney = alloc.fromWallet() + alloc.fromCard();
         pointService.reverseEarn(plan.userId(), refundedMoney * CheckoutTx.EARN_RATE_PERCENT / 100, orderNo);
 
-        if (canceledLine != null) {
+        // 교착으로 다시 하는 사이 다른 취소가 주문을 닫았으면 이 줄의 재고도 그때 돌아왔다
+        if (canceledLine != null && order.getStatus() == OrderStatus.PAID) {
             // 줄 단위라 그 줄의 수량만큼 재고를 되돌릴 수 있다(금액 단위 부분취소는 못 하던 일).
             stockDeductionService.restore(canceledLine.getProductId(), canceledLine.getQuantity());
         }

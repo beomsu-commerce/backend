@@ -63,16 +63,16 @@ groups:
           summary: "강제 취소 결과 미확정 (> 1시간)"
           description: "가장 오래된 EXECUTING · OUTCOME_UNKNOWN 강제 취소가 1시간을 넘었습니다. 복구 배치를 확인하고, PG 화면을 보고 수동 확정하세요."
 
-      # 4) 멱등키 데드락 재시도 폭증 — 분당 10회 초과.
+      # 4) 데드락 재시도 폭증 — 분당 10회 초과. 취소는 통째로 다시 돌지 않고 롤백된 단계만 다시 해 지표가 따로 있다(#597).
       - alert: DeadlockRetrySpike
-        expr: rate(idempotency_deadlock_retry_total[5m]) * 60 > 10
+        expr: rate(idempotency_deadlock_retry_total[5m]) * 60 > 10 or rate(cancel_deadlock_retry_total[5m]) * 60 > 10
         for: 5m
         labels:
           severity: warning
           domain: payment
         annotations:
-          summary: "멱등키 데드락 재시도 폭증 (> 10회/분)"
-          description: "멱등키 데드락 재시도가 분당 10회를 초과합니다. 경합/락 대기 증가 여부를 확인하세요."
+          summary: "데드락 재시도 폭증 (> 10회/분)"
+          description: "방송 특가 주문, 결제, 취소의 데드락 재시도가 분당 10회를 초과합니다. 경합/락 대기 증가 여부를 확인하세요."
 
       # 5) 대사 미해결(PENDING) 적체 — 가장 오래된 건이 15분 넘게 남아 있음.
       #    건수가 아니라 나이를 본다. 예전 식(recon_pending_count > 0 이 15분 지속)은
