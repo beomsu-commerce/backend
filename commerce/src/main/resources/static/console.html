@@ -282,11 +282,11 @@ let token=sessionStorage.getItem('becommerce.token'), role=sessionStorage.getIte
 const $=id=>document.getElementById(id);
 function uuid(){return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return (c=='x'?r:(r&0x3|0x8)).toString(16)})}
 function logLine(cls,txt){const el=$('log');el.innerHTML+='\n<span class="'+cls+'">'+txt.replace(/</g,'&lt;')+'</span>';el.scrollTop=el.scrollHeight;$('logCnt').textContent=++logN}
-async function api(method,path,body){
+async function api(method,path,body,key){
   logLine('req','→ '+method+' '+path);
   const h={'Content-Type':'application/json'};
   if(token) h['Authorization']='Bearer '+token;
-  if(method!=='GET') h['Idempotency-Key']=uuid();
+  if(method!=='GET') h['Idempotency-Key']=key||uuid();
   let res;
   try{res=await fetch(path,{method,headers:h,body:body?JSON.stringify(body):undefined});}
   catch(e){logLine('err','✗ 네트워크 오류 '+e);throw e}
@@ -354,9 +354,21 @@ async function confirmPay(){
     $('btnCancel').disabled=false;$('btnPC').disabled=false;
     setTimeout(refresh,600);}
 }
+// 끝난 답을 받기 전의 취소는 같은 주문, 같은 금액이면 같은 멱등키로 보낸다. 새 키로 보내면 서버에는 새 취소다.
+// 네트워크 오류, 5xx, 202 뒤에는 키를 남긴다
+const cancelKeys={};
 async function cancel(){
-  const r=await api('POST','/api/v1/orders/'+order.orderNo+'/cancel',{cancelAmount:+$('cancelAmt').value,reason:'데모 취소'});
-  if(r.ok) setTimeout(refresh,600);
+  const amount=+$('cancelAmt').value, id=order.orderNo+':'+amount;
+  if(!cancelKeys[id]) cancelKeys[id]=uuid();
+  const r=await api('POST','/api/v1/orders/'+order.orderNo+'/cancel',{cancelAmount:amount,reason:'데모 취소'},cancelKeys[id]);
+  if(r.status===202){
+    $('balHint').textContent='카드는 환불됨, 나머지 처리 중. 취소를 다시 누르면 결과를 확인';
+    logLine('err','… 취소가 아직 끝나지 않음: 카드는 환불됨, 나머지 처리 중');
+    setTimeout(refresh,600);
+    return;
+  }
+  if(r.ok||(r.data&&r.data.code==='CANCEL_CLOSED_BY_OPERATOR')) delete cancelKeys[id];
+  if(r.ok){$('balHint').textContent='';setTimeout(refresh,600);}
 }
 async function purchaseConfirm(){
   const r=await api('POST','/api/v1/orders/'+order.orderNo+'/confirm-purchase');
