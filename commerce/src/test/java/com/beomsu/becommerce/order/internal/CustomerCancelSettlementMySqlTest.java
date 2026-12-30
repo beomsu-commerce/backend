@@ -15,6 +15,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 
@@ -49,6 +51,8 @@ class CustomerCancelSettlementMySqlTest extends CustomerCancelSettlementScenario
     void wire() {
         when(pgClient.approve(any())).thenAnswer(i -> stub.approve(i.getArgument(0)));
         when(pgClient.cancel(any())).thenAnswer(i -> stub.cancel(i.getArgument(0)));
+        when(pgClient.lookupCancellation(anyString(), nullable(String.class)))
+                .thenAnswer(i -> stub.lookupCancellation(i.getArgument(0), i.getArgument(1)));
         doAnswer(i -> OrderAfterForceCancelScenarios.MANUAL.get() ? i.callRealMethod() : null)
                 .when(listenerTx).apply(any());
     }
