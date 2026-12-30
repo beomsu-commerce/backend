@@ -53,3 +53,18 @@ personalization/data
 personalization/.venv
 personalization/pipeline/__pycache__/
 __pycache__/
+
+# 고객 id 가 든 실험 산출물 (H&M 재배포 금지, personalization/docs/runs/README.md)
+personalization/docs/runs/**/*-eval-[0-9]*.json*
+personalization/docs/runs/**/*-eval-[0-9]*.log.gz
+personalization/docs/runs/**/*-final-[0-9]*.json*
+personalization/docs/runs/**/*-final-[0-9]*.log.gz
+personalization/docs/runs/**/B-*.json*
+personalization/docs/runs/**/G-*.json*
+personalization/docs/runs/**/H-*.json*
+personalization/docs/runs/**/T3-[0-9]*.json*
+personalization/docs/runs/**/pages.json*
+personalization/docs/runs/**/scores.json*
+personalization/docs/runs/*-s2-app/m1.json
+personalization/docs/runs/**/sample.json
+personalization/docs/runs/**/accounts.json
