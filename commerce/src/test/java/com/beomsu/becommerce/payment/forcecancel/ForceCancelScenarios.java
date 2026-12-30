@@ -4,6 +4,7 @@ import com.beomsu.becommerce.order.compensation.CompensationExecutor;
 import com.beomsu.becommerce.order.compensation.CompensationService;
 import com.beomsu.becommerce.payment.PaymentCanceledEvent;
 import com.beomsu.becommerce.payment.PaymentException;
+import com.beomsu.becommerce.payment.PaymentForceCanceledEvent;
 import com.beomsu.becommerce.payment.PaymentService;
 import com.beomsu.becommerce.payment.internal.Payment;
 import com.beomsu.becommerce.payment.internal.PaymentRepository;
@@ -66,6 +67,7 @@ abstract class ForceCancelScenarios {
     static class EventProbe {
         private final List<PaymentCanceledEvent> committed = new CopyOnWriteArrayList<>();
         private final AtomicBoolean failNext = new AtomicBoolean();
+        private final List<PaymentForceCanceledEvent> forced = new CopyOnWriteArrayList<>();
 
         public void failNextCommit() {
             failNext.set(true);
@@ -81,6 +83,15 @@ abstract class ForceCancelScenarios {
         @TransactionalEventListener
         void afterCommit(PaymentCanceledEvent event) {
             committed.add(event);
+        }
+
+        @TransactionalEventListener
+        void forceAfterCommit(PaymentForceCanceledEvent event) {
+            forced.add(event);
+        }
+
+        public List<PaymentForceCanceledEvent> forcedOf(String orderNo) {
+            return forced.stream().filter(e -> e.orderNo().equals(orderNo)).toList();
         }
 
         public List<PaymentCanceledEvent> of(String orderNo) {
@@ -367,6 +378,19 @@ abstract class ForceCancelScenarios {
         assertThat(statusOf(id)).isEqualTo("EXECUTED");
         assertThat(balanceOf(order)).isEqualTo(APPROVED - 4_000);
         assertThat(events.of(order.orderNo())).hasSize(1);
+        // 늦게 온 중복 성공은 강제 취소 이벤트를 다시 내지 않는다
+        assertThat(events.forcedOf(order.orderNo())).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("바로 끝난 강제 취소는 강제 취소 이벤트를 한 번 낸다")
+    void immediateSuccessPublishesForceCancelEvent() {
+        Order order = paidOrder();
+        long id = request(order, 4_000);
+
+        service.approve(id, "checker");
+
+        assertExecutedOnce(order, id, 4_000);
     }
 
     @Test
@@ -988,6 +1012,12 @@ abstract class ForceCancelScenarios {
         assertRefunded(order, amount);
         assertThat(pg().cancels(order.paymentKey())).hasSize(1);
         assertThat(events.of(order.orderNo())).hasSize(1);
+        assertThat(events.forcedOf(order.orderNo())).singleElement().satisfies(e -> {
+            assertThat(e.requestId()).isEqualTo(requestId);
+            assertThat(e.cancelAmount()).isEqualTo(amount);
+            assertThat(e.paymentId()).isEqualTo(
+                    jdbc.queryForObject("select id from payments where order_no = ?", Long.class, order.orderNo()));
+        });
         assertThat(marker(order)).isNull();
     }
 

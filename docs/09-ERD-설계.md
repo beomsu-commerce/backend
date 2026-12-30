@@ -591,6 +591,7 @@ CREATE TABLE stock (
   - USE−RESTORE−REFUND = 활성 예약
 - 포인트: `point_accounts`(user_id PK, balance, @Version) + `point_histories`(append-only)
   - `type` = USE/RESTORE/REFUND/EARN/EARN_REVERSAL, `order_no`
+  - `source_key`(NULL 허용, 유니크, V88): 같은 요청의 회수를 한 번만 적는 키. 강제 취소는 `FORCE_CANCEL:{요청 번호}`
   - 적립·회수를 이력으로 감사한다
 - 구독: `billing_keys`(암호화 저장 + 블라인드 인덱스), `subscriptions`(상태머신 + @Version + `anchor_day`), `dunning_attempts`
   - `anchor_day`는 원래 청구하기로 한 일자이다
@@ -1052,6 +1053,24 @@ CREATE TABLE user_activities (
   - DB는 로그, Redis는 "지금 아는 것"이다. E2(online/offline 일치율)가 이 둘을 대조한다
 - 활동 로그는 지우지 않는다. E2가 같은 로그를 재생해야 하고 지우면 재현이 안 된다
 - FK 제약 없음(§10 규칙). 시각은 `DATETIME(6)`
+
+### 12.10 재고 확인 목록 (stock_checks, V88, ADR-097)
+
+재고를 되돌리지 않고 닫은 주문을 주문마다 한 행으로 적는다.
+
+```sql
+CREATE TABLE stock_checks (
+    id         BIGINT       NOT NULL AUTO_INCREMENT,
+    order_no   VARCHAR(64)  NOT NULL,
+    status     ENUM('NOT_RETURNED','PENDING','RESTORED') NOT NULL,
+    created_at DATETIME(6)  NOT NULL,
+    decided_by VARCHAR(100) NULL,
+    decided_at DATETIME(6)  NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT uk_stock_checks_order_no UNIQUE (order_no),
+    INDEX idx_stock_checks_status (status, created_at)
+);
+```
 
 ## 확장 여지로 남긴 것
 
