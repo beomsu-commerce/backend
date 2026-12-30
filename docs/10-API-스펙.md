@@ -286,7 +286,10 @@
 |---|---|---|
 | GET | `/admin/payments` | 복합 검색(orderNo, paymentKey, 기간, 상태, 금액, 커서 페이지네이션) |
 | GET | `/admin/payments/{id}/timeline` | 결제 타임라인(history + 웹훅 + 대사 결과 통합) |
-| POST | `/admin/payments/{id}/force-cancel` | 강제 취소 `{"reason": "...", "approverId": "..."}`. maker-checker: 요청자 ≠ 승인자 검증 |
+| POST | `/admin/payments/{id}/force-cancel` | 강제 취소 요청 `{"cancelAmount": 5000, "reason": "..."}`. 승인 대기(`REQUESTED`)로만 저장하고 PG를 부르지 않음 |
+| GET | `/admin/force-cancels?status=REQUESTED` | 강제 취소 요청 목록. `status`를 생략하면 `REQUESTED` |
+| POST | `/admin/force-cancels/{requestId}/approve` | 승인과 동시에 PG 취소 실행. 요청자가 승인하면 `MAKER_CHECKER_VIOLATION`. 취소가 실패하면 요청은 `REQUESTED`로 남음 |
+| POST | `/admin/force-cancels/{requestId}/reject` | 거부. PG를 부르지 않음 |
 | POST | `/admin/payments/{id}/sync` | PG 조회 API 강제 동기화(웹훅 누락 대응) |
 | GET | `/admin/reconciliations?result=PENDING` | 대사 불일치 큐 |
 | POST | `/admin/reconciliations/{id}/resolve` | 수기 대사 확정 `{"resolution": "MATCHED_MANUALLY", "note": "..."}` |
