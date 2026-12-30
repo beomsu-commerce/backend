@@ -154,6 +154,8 @@ CREATE TABLE payments (
     version         BIGINT       NOT NULL DEFAULT 0,
     requested_at    DATETIME(6)  NOT NULL,
     approved_at     DATETIME(6)  NULL,
+    active_force_cancel_id BIGINT NULL,                 -- 진행 중인 강제 취소(V87). 결제당 하나
+    force_cancel_count     INT    NOT NULL DEFAULT 0,   -- 반영한 강제 취소 수. 고객 취소 순번에서 뺀다
     KEY idx_payments_payment_key (payment_key),          -- 유니크가 아니다. 조회용 인덱스(V38)
     KEY idx_payments_order (order_id),
     KEY idx_payments_status_requested (status, requested_at)  -- 복구 배치: UNKNOWN/IN_PROGRESS 방치 건 스캔
@@ -789,7 +791,17 @@ CREATE TABLE force_cancel_requests (
     requested_by  VARCHAR(100) NOT NULL,
     approved_by   VARCHAR(100) NULL,                       -- 요청자와 같으면 애플리케이션이 거절한다
     reason        VARCHAR(300) NULL,
-    status        ENUM('REQUESTED','EXECUTED','REJECTED') NOT NULL,
+    status        ENUM('REQUESTED','EXECUTED','REJECTED','EXECUTING','FAILED','OUTCOME_UNKNOWN') NOT NULL,
+    execution_no  INT          NOT NULL DEFAULT 0,        -- 실행 번호(V87). 지난 실행의 늦은 실패를 버린다
+    approved_at   DATETIME(6)  NULL,
+    lease_until   DATETIME(6)  NULL,                      -- 실행 임대 만료
+    next_check_at DATETIME(6)  NULL,                      -- 다음 조회 시각
+    marker_token  VARCHAR(16)  NULL,                      -- PG 사유에 붙이는 표식의 난수
+    failure_reason VARCHAR(300) NULL,
+    pg_transaction_key VARCHAR(200) NULL,
+    resolved_by   VARCHAR(100) NULL,                      -- 수동 확정한 관리자
+    resolve_note  VARCHAR(500) NULL,
+    version       BIGINT       NOT NULL DEFAULT 0,
     requested_at  DATETIME(6)  NOT NULL,
     resolved_at   DATETIME(6)  NULL,
     created_at    DATETIME(6)  NOT NULL,
@@ -826,6 +838,7 @@ CREATE TABLE dead_letters (
   - `requested_by <> approved_by`는 체크 제약으로 가능하지만 승인 시점에 두 칸이 다 차 있어야 한다
   - 지금은 애플리케이션이 막고 회귀 테스트로 고정했다
   - DB가 지키는 것과 코드가 지키는 것을 구별해 적어 둔다
+- 강제 취소의 상태 전이와 잠금 순서(요청, 결제)는 [ADR-095](adr/ADR-095-force-cancel-outside-transaction.md)에 있다
 - `audit_logs`는 append-only를 규칙으로만 지킨다
   - `UPDATE`·`DELETE`를 막는 권한 분리는 없다
   - 실 운영이라면 이 표에 쓰기 전용 계정을 따로 둔다

@@ -360,6 +360,11 @@ app:
   # 운영에서 env로 켠다(각 스케줄러는 짝이 되는 @EnableScheduling 게이트도 같은 프로퍼티로 함께 켜진다).
 
   # 미확정(UNKNOWN) 결제 복구 스케줄러 → PaymentRecoveryService.recoverUnknownPayments()
+  # 강제 취소의 결과 확정(ADR-095). 복구 주기는 아래 app.recovery.enabled 가 켠다
+  force-cancel:
+    recovery-interval: 1m
+    recheck-interval: 1m
+    missing-grace: 30m      # 승인 커밋 + 임대 3분 뒤부터. 5분 아래로는 내려가지 않는다
   recovery:
     enabled: ${APP_RECOVERY_ENABLED:false}
     interval-ms: 60000

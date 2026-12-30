@@ -4,6 +4,9 @@ import com.beomsu.becommerce.payment.PaymentException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
+import java.time.Instant;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -11,6 +14,10 @@ class ForceCancelRequestTest {
 
     private ForceCancelRequest requested() {
         return ForceCancelRequest.request(10L, 5_000, "분쟁 정정", "admin");
+    }
+
+    private static void approve(ForceCancelRequest req, String approver) {
+        req.approve(approver, Instant.now(), Duration.ofMinutes(3));
     }
 
     @Test
@@ -28,15 +35,17 @@ class ForceCancelRequestTest {
     }
 
     @Test
-    @DisplayName("approve(다른 승인자): REQUESTED → EXECUTED, approvedBy·resolvedAt 기록")
-    void approveByOtherExecutes() {
+    @DisplayName("approve(다른 승인자): REQUESTED → EXECUTING, 승인자 · 임대 · 실행 번호 기록, 아직 미해결")
+    void approveByOtherStartsExecution() {
         ForceCancelRequest req = requested();
 
-        req.approve("admin2");
+        approve(req, "admin2");
 
-        assertThat(req.getStatus()).isEqualTo(ForceCancelStatus.EXECUTED);
+        assertThat(req.getStatus()).isEqualTo(ForceCancelStatus.EXECUTING);
         assertThat(req.getApprovedBy()).isEqualTo("admin2");
-        assertThat(req.getResolvedAt()).isNotNull();
+        assertThat(req.getExecutionNo()).isEqualTo(1);
+        assertThat(req.getLeaseUntil()).isAfter(req.getApprovedAt());
+        assertThat(req.getResolvedAt()).isNull();
     }
 
     @Test
@@ -44,7 +53,7 @@ class ForceCancelRequestTest {
     void approveBySelfRejected() {
         ForceCancelRequest req = requested();
 
-        assertThatThrownBy(() -> req.approve("admin"))
+        assertThatThrownBy(() -> approve(req, "admin"))
                 .isInstanceOf(PaymentException.class)
                 .satisfies(e -> assertThat(((PaymentException) e).code()).isEqualTo("MAKER_CHECKER_VIOLATION"));
 
@@ -53,12 +62,12 @@ class ForceCancelRequestTest {
     }
 
     @Test
-    @DisplayName("가드: 이미 EXECUTED면 다시 approve 불가 → INVALID_STATE_TRANSITION")
+    @DisplayName("가드: 이미 EXECUTING이면 다시 approve 불가 → INVALID_STATE_TRANSITION")
     void approveAfterExecutedRejected() {
         ForceCancelRequest req = requested();
-        req.approve("admin2");
+        approve(req, "admin2");
 
-        assertThatThrownBy(() -> req.approve("admin3"))
+        assertThatThrownBy(() -> approve(req, "admin3"))
                 .isInstanceOf(PaymentException.class)
                 .satisfies(e -> assertThat(((PaymentException) e).code()).isEqualTo("INVALID_STATE_TRANSITION"));
     }
@@ -81,7 +90,7 @@ class ForceCancelRequestTest {
         ForceCancelRequest req = requested();
         req.reject("admin2");
 
-        assertThatThrownBy(() -> req.approve("admin2"))
+        assertThatThrownBy(() -> approve(req, "admin2"))
                 .isInstanceOf(PaymentException.class)
                 .satisfies(e -> assertThat(((PaymentException) e).code()).isEqualTo("INVALID_STATE_TRANSITION"));
     }

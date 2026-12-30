@@ -142,8 +142,13 @@ public class KakaoPayPgClient implements PgClient {
      * 조용히 성공을 흉내내면 그게 더 나쁘다.
      */
     @Override
+    public PgCancelInquiry lookupCancellation(String paymentKey, String provider) {
+        return PgCancelInquiry.cancelUnsupported();
+    }
+
+    @Override
     public PgCancelResult cancel(PgCancelCommand command) {
-        throw new UnsupportedOperationException(
+        throw new PgCancelUnsupportedException(
                 "카카오페이 취소는 아직 구현하지 않았습니다 — 승인 권한(비즈앱)이 열린 뒤에 만듭니다.");
     }
 

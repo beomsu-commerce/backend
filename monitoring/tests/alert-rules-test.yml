@@ -292,3 +292,22 @@ tests:
       - eval_time: 20m
         alertname: OutboxPublishingStalled
         exp_alerts: []
+
+  # ── 강제 취소 미확정(ADR-095) ────────────────────────────────────────
+  - interval: 1m
+    input_series:
+      - series: 'force_cancel_unresolved_oldest_age_seconds'
+        values: '3000+60x30'     # 10분째에 3600, 그 뒤 초과
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ForceCancelUnresolved
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: ForceCancelUnresolved
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              domain: payment
+            exp_annotations:
+              summary: "강제 취소 결과 미확정 (> 1시간)"
+              description: "가장 오래된 EXECUTING · OUTCOME_UNKNOWN 강제 취소가 1시간을 넘었습니다. 복구 배치를 확인하고, PG 화면을 보고 수동 확정하세요."

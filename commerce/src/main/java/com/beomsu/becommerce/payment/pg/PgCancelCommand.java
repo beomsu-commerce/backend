@@ -19,7 +19,17 @@ package com.beomsu.becommerce.payment.pg;
  * @param provider  이 결제를 승인한 PG 이름. 이중화를 켜기 전에 만들어진 결제는 비어 있다
  */
 public record PgCancelCommand(String paymentKey, long cancelAmount, String reason, int cancelSeq,
-                              String provider) {
+                              String provider, Long forceCancelRequestId) {
+
+    public PgCancelCommand(String paymentKey, long cancelAmount, String reason, int cancelSeq, String provider) {
+        this(paymentKey, cancelAmount, reason, cancelSeq, provider, null);
+    }
+
+    /** 강제 취소. 멱등키가 취소 순번이 아니라 요청 번호라, 다른 취소가 끼어들어도 바뀌지 않는다(ADR-095). */
+    public static PgCancelCommand forceCancel(String paymentKey, long cancelAmount, String reason, String provider,
+                                              long requestId) {
+        return new PgCancelCommand(paymentKey, cancelAmount, reason, 0, provider, requestId);
+    }
 
     /** 승인 PG를 모르는 옛 결제용. 라우터가 가용한 첫 PG부터 시도한다 */
     public PgCancelCommand(String paymentKey, long cancelAmount, String reason, int cancelSeq) {
@@ -28,6 +38,8 @@ public record PgCancelCommand(String paymentKey, long cancelAmount, String reaso
 
     /** PG 멱등키 — 취소 건 단위로 유일하다. */
     public String idempotencyKey() {
-        return "cancel:" + paymentKey + ":" + cancelSeq;
+        return forceCancelRequestId != null
+                ? "cancel:" + paymentKey + ":force:" + forceCancelRequestId
+                : "cancel:" + paymentKey + ":" + cancelSeq;
     }
 }

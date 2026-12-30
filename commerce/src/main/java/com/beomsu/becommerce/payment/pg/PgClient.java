@@ -21,6 +21,14 @@ public interface PgClient {
         return query(paymentKey);
     }
 
+    /**
+     * 강제 취소의 전송 전 확인과 결과 확정에 쓰는 조회(ADR-095). 기본은 "알 수 없음"이라, 감싸는 구현은
+     * 반드시 재정의하고 {@code provider} 를 넘겨야 한다(#543 과 같은 누락).
+     */
+    default PgCancelInquiry lookupCancellation(String paymentKey, String provider) {
+        return PgCancelInquiry.unknown();
+    }
+
     /** 결제의 실제 상태를 PG에 조회한다. UNKNOWN 복구·대사의 핵심. */
     PgQueryResult query(String paymentKey);
 }

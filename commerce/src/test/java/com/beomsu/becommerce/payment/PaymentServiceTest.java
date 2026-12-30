@@ -327,11 +327,12 @@ class PaymentServiceTest {
         Payment done = Payment.initiate("order-4", Money.krw(10_000));
         done.startApproval("pk-4");
         done.approve("CARD");
-        when(repository.findById(1L)).thenReturn(Optional.of(done));
+        when(repository.findFirstByOrderNoAndStatusIn("order-4", PaymentCancelTx.CANCELABLE))
+                .thenReturn(Optional.of(done));
         // 취소 사가 3단계는 PG 취소에 쓴 paymentKey로 결제를 다시 집는다.
         when(repository.findByPaymentKey("pk-4")).thenReturn(Optional.of(done));
 
-        service.cancel(1L, Money.krw(3_000), "부분 변심");
+        service.cancelByOrderNo("order-4", Money.krw(3_000), "부분 변심");
 
         assertThat(done.getStatus()).isEqualTo(PaymentStatus.PARTIAL_CANCELED);
         // 취소 상태 전이가 명시 saveAndFlush로 영속된다(OSIV off에서 dirty-checking 자동 flush에 의존하지 않음).

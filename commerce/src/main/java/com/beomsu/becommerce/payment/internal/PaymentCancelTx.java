@@ -7,12 +7,17 @@ import com.beomsu.becommerce.payment.PaymentService;
 import com.beomsu.becommerce.payment.PaymentException;
 import com.beomsu.becommerce.payment.PaymentCanceledEvent;
 import com.beomsu.becommerce.order.internal.CheckoutTx;
+import com.beomsu.becommerce.payment.pg.PgCancelResult;
 import com.beomsu.becommerce.shared.Money;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -38,6 +43,11 @@ import java.util.List;
 // public 이면 컴파일러는 막지 못하며, 모듈 밖 접근은 ModularityTests 의 allowedDependencies 가 막는다.
 public class PaymentCancelTx {
 
+    private static final Logger log = LoggerFactory.getLogger(PaymentCancelTx.class);
+
+    /** 이력 사유에서 PG 거래키 앞에 붙는 글자. 수동 확정이 이미 쓴 키를 거를 때 쓴다. */
+    public static final String PG_KEY_MARK = " · PG거래키=";
+
     public static final List<PaymentStatus> CANCELABLE =
             List.of(PaymentStatus.DONE, PaymentStatus.PARTIAL_CANCELED);
 
@@ -57,8 +67,8 @@ public class PaymentCancelTx {
      * <p>결제 식별자가 아니라 {@code paymentKey}로 잡는다. PG 취소가 이 키로 이뤄지므로, 재시도가
      * 같은 키로 같은 결제를 다시 집는다.
      *
-     * <p>{@code cancelSeq}는 이 결제의 몇 번째 취소인가다. 실패한 취소는 순번을 소비하지 않으므로
-     * 재시도는 같은 순번을 다시 계산하고(멱등), 같은 금액의 서로 다른 부분취소는 순번이 갈린다.
+     * <p>{@code cancelSeq}는 몇 번째 <b>고객</b> 취소인가다(강제 취소는 세지 않는다). 실패한 취소는 순번을 소비하지
+     * 않으므로 재시도는 같은 순번을 다시 계산하고(멱등), 같은 금액의 서로 다른 부분취소는 순번이 갈린다.
      */
     /**
      * 취소 대상.
@@ -66,6 +76,18 @@ public class PaymentCancelTx {
      * <p>{@code provider}는 이 결제를 승인한 PG다. 취소를 그리로 보내야 한다.
      */
     public record CancelTarget(String paymentKey, int cancelSeq, String provider) {}
+
+    /** {@link #apply} 의 결과. 거절을 예외로 던지면 보상 실행기의 바깥 트랜잭션이 롤백된다(#572). */
+    public enum ApplyResult {
+        APPLIED,
+        ALREADY_APPLIED,
+        /** 강제 취소가 진행 중이라 "이미 취소됨"을 반영하지 않았다 */
+        IN_PROGRESS,
+        /** 장부가 이미 전액 취소라 "이미 취소됨"으로 더 반영할 것이 없다 */
+        ALREADY_SETTLED,
+        /** PG 결과를 장부에 맞출 수 없다 */
+        STATE_MISMATCH
+    }
 
     /**
      * Phase 1 — 취소 대상 확정(짧은 tx, 읽기 전용). 취소 가능 여부까지 여기서 걸러
@@ -80,9 +102,7 @@ public class PaymentCancelTx {
     public CancelTarget resolveByOrderNo(String orderNo, Money cancelAmount) {
         Payment payment = paymentRepository.findFirstByOrderNoAndStatusIn(orderNo, CANCELABLE)
                 .orElseThrow(() -> notCancelable(orderNo));
-        payment.validateCancelable(cancelAmount);
-        return new CancelTarget(payment.getPaymentKey(), payment.getCancelCount() + 1,
-                payment.getPgProvider());
+        return target(payment, cancelAmount);
     }
 
     /**
@@ -156,15 +176,13 @@ public class PaymentCancelTx {
         return ready ? "READY" : "EXPIRED";
     }
 
-    /** Phase 1 — 결제 식별자로 취소 대상을 확정한다. */
-    @Transactional(readOnly = true)
-    public CancelTarget resolveById(Long paymentId, Money cancelAmount) {
-        Payment payment = paymentRepository.findById(paymentId)
-                .orElseThrow(() -> new PaymentException("PAYMENT_NOT_FOUND",
-                        "결제를 찾을 수 없습니다: " + paymentId));
+    private static CancelTarget target(Payment payment, Money cancelAmount) {
+        if (payment.getActiveForceCancelId() != null) {
+            throw new PaymentException("CANCEL_IN_PROGRESS",
+                    "이 결제의 강제취소가 진행 중이라 취소할 수 없습니다. 끝난 뒤 다시 시도하세요.");
+        }
         payment.validateCancelable(cancelAmount);
-        return new CancelTarget(payment.getPaymentKey(), payment.getCancelCount() + 1,
-                payment.getPgProvider());
+        return new CancelTarget(payment.getPaymentKey(), payment.nextCustomerCancelSeq(), payment.getPgProvider());
     }
 
     /**
@@ -172,38 +190,68 @@ public class PaymentCancelTx {
      *
      * <p><b>멱등은 상태가 아니라 취소 순번으로 판정한다.</b> 상태로 보면 부분취소가 막히지 않는다 —
      * {@code PARTIAL_CANCELED}는 여전히 취소 가능한 상태라 재진입이 그대로 통과해 잔액이 한 번 더
-     * 깎인다. 이 결제에 N번째 취소가 이미 반영됐는지를 직접 물으면 전액·부분이 같은 규칙으로 닫힌다.
+     * 깎인다. 이 결제에 N번째 고객 취소가 이미 반영됐는지를 직접 물으면 전액·부분이 같은 규칙으로 닫힌다.
+     *
+     * <p>결제를 잠그고 읽는다. 강제 취소와 겹칠 때 PG 성공 뒤 낙관적 락 충돌로 기록을 잃지 않게 한다.
      */
     @Transactional
-    public void apply(String paymentKey, int cancelSeq, Money cancelAmount, String reason,
-                      String pgTransactionKey) {
+    public ApplyResult apply(String paymentKey, int cancelSeq, Money cancelAmount, String reason,
+                             PgCancelResult result) {
         Payment payment = paymentRepository.findByPaymentKey(paymentKey)
                 .orElseThrow(() -> new PaymentException("PAYMENT_NOT_FOUND",
-                        "결제를 찾을 수 없습니다: " + paymentKey));
-        if (payment.getCancelCount() >= cancelSeq) {
-            return; // 이 취소는 이미 반영됐다 — 재시도가 멱등하게 끝난다
+                        "취소를 반영할 결제를 찾을 수 없습니다."));
+        paymentRepository.lockForUpdate(payment);
+        if (payment.isCustomerCancelApplied(cancelSeq)) {
+            return ApplyResult.ALREADY_APPLIED; // 재시도가 멱등하게 끝난다
         }
-        if (!CANCELABLE.contains(payment.getStatus())) {
-            return; // 이미 전액 취소 등으로 확정됨
+        // "이미 취소됨"은 PG 잔액이 0이라는 뜻일 뿐 이번 금액을 취소했다는 뜻이 아니다. 장부 잔액 전부일 때만 반영한다
+        if (result.alreadyCanceled()) {
+            if (payment.getActiveForceCancelId() != null) {
+                return ApplyResult.IN_PROGRESS;
+            }
+            // 잔액 0 과의 금액 비교보다 먼저 본다. 끝난 결제를 불일치로 올리면 거짓 경보가 된다
+            if (payment.getStatus() == PaymentStatus.CANCELED) {
+                return ApplyResult.ALREADY_SETTLED;
+            }
+            if (cancelAmount.minorUnit() != payment.getBalanceAmount()) {
+                return ApplyResult.STATE_MISMATCH;
+            }
         }
-        // PG 취소 거래키를 이력에 남긴다. 취소 대사는 이 키로만 PG 기록과 조인할 수 있는데,
-        // 여기서 버리면 나중에 "이 취소가 PG의 어느 거래였나"를 되짚을 방법이 사라진다.
-        String auditReason = pgTransactionKey == null || pgTransactionKey.isBlank()
+        if (!CANCELABLE.contains(payment.getStatus()) || cancelAmount.minorUnit() > payment.getBalanceAmount()) {
+            log.error("PG 취소는 성공했으나 장부에 반영할 수 없음 paymentId={} status={} balance={} amount={}",
+                    payment.getId(), payment.getStatus(), payment.getBalanceAmount(), cancelAmount.minorUnit());
+            return ApplyResult.STATE_MISMATCH;
+        }
+        payment.cancel(cancelAmount, TriggeredBy.USER, auditReason(reason, result.transactionKey()));
+        // canceledAt은 <지금>이 맞다 — 취소가 방금 일어났다. 소비 쪽 시계를 쓰면 아웃박스 지연만큼 거래일이 밀린다(ADR-013)
+        publishCanceled(payment, cancelAmount, AppClock.now());
+        return ApplyResult.APPLIED;
+    }
+
+    /** 강제 취소 반영. 요청 · 결제를 잠근 호출자의 트랜잭션에서만 부른다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void applyForce(Payment payment, Money cancelAmount, String reason, String pgTransactionKey,
+                           Instant canceledAt) {
+        payment.cancelByForce(cancelAmount, auditReason(reason, pgTransactionKey));
+        publishCanceled(payment, cancelAmount, canceledAt);
+    }
+
+    /**
+     * PG 취소 거래키를 이력에 남긴다. 취소 대사는 이 키로만 PG 기록과 조인할 수 있는데, 버리면 "이 취소가 PG의
+     * 어느 거래였나"를 되짚을 방법이 사라진다.
+     */
+    private static String auditReason(String reason, String pgTransactionKey) {
+        return pgTransactionKey == null || pgTransactionKey.isBlank()
                 ? reason
-                : reason + " · PG거래키=" + pgTransactionKey;
-        payment.cancel(cancelAmount, TriggeredBy.USER, auditReason);
+                : reason + PG_KEY_MARK + pgTransactionKey;
+    }
 
-        // 취소 전이를 이벤트 발행 전에 flush로 확정한다. (managed 엔티티라 커밋 시 dirty-check로도
-        // flush되지만, 발행 순서상 상태를 먼저 못박아 둔다.)
+    private void publishCanceled(Payment payment, Money cancelAmount, Instant canceledAt) {
+        // 취소 전이를 이벤트 발행 전에 flush로 확정한다.
         paymentRepository.saveAndFlush(payment);
-
-        boolean fullyCanceled = payment.getStatus() == PaymentStatus.CANCELED;
-        // 취소 후 잔액(절대값)을 실어 정산이 멱등하게 반영하게 한다(델타 차감이 아니라 절대 잔액 세팅).
-        // canceledAt은 <지금>이 맞다 — 취소가 방금 이 트랜잭션에서 일어났기 때문이다.
-        // 소비 쪽에서 AppClock.now()를 쓰면 아웃박스 지연만큼 거래일이 밀리므로, 사실이 일어난
-        // 시각을 여기서 못박아 실어 보낸다(ADR-013).
+        // 순번은 결제 전체 순번이다(원장 · 정산 · 대사의 중복 방지). 잔액은 절대값이라 정산이 멱등하게 반영한다
         events.publishEvent(new PaymentCanceledEvent(
-                payment.getOrderNo(), payment.getId(), cancelSeq, cancelAmount.minorUnit(),
-                payment.getBalanceAmount(), fullyCanceled, AppClock.now()));
+                payment.getOrderNo(), payment.getId(), payment.getCancelCount(), cancelAmount.minorUnit(),
+                payment.getBalanceAmount(), payment.getStatus() == PaymentStatus.CANCELED, canceledAt));
     }
 }

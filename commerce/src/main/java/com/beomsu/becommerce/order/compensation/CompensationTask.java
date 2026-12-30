@@ -199,6 +199,12 @@ public class CompensationTask {
         this.updatedAt = AppClock.now();
     }
 
+    /** PG 와 장부가 어긋나 사람이 대사해야 하는 건. FAILED 로 닫되 결과는 모름으로 남긴다. */
+    public void markStateMismatch(String error) {
+        markNotRetryable(truncate(error));
+        this.lastOutcome = CompensationOutcome.OUTCOME_UNKNOWN;
+    }
+
     public boolean isExhausted() {
         return this.status == CompensationStatus.FAILED;
     }

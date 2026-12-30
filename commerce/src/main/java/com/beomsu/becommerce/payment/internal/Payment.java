@@ -79,6 +79,13 @@ public class Payment {
     @Column(nullable = false)
     private int cancelCount;
 
+    /** 진행 중(EXECUTING · OUTCOME_UNKNOWN)인 강제 취소 요청. 있으면 같은 결제의 다른 취소를 멈춘다(ADR-095). */
+    private Long activeForceCancelId;
+
+    /** 반영된 취소 중 강제 취소의 건수. 고객 취소 순번에서 뺀다. */
+    @Column(nullable = false)
+    private int forceCancelCount;
+
     @Version
     private long version;
 
@@ -245,6 +252,33 @@ public class Payment {
         transitionTo(cancelTargetOf(newBalance), by, reason);
         this.balanceAmount = newBalance;
         this.cancelCount++;
+    }
+
+    /** 강제 취소 반영. 고객 취소의 순번(=PG 멱등키)은 그대로 둔다. */
+    public void cancelByForce(Money cancelAmount, String reason) {
+        cancel(cancelAmount, TriggeredBy.ADMIN, reason);
+        this.forceCancelCount++;
+    }
+
+    /** 다음 고객 취소의 순번. 강제 취소가 끼어도 고객 재시도는 같은 멱등키를 쓴다. */
+    public int nextCustomerCancelSeq() {
+        return cancelCount - forceCancelCount + 1;
+    }
+
+    /** 고객 취소 {@code seq} 번이 이미 반영됐는지. */
+    public boolean isCustomerCancelApplied(int seq) {
+        return cancelCount - forceCancelCount >= seq;
+    }
+
+    public void claimForceCancel(long requestId) {
+        this.activeForceCancelId = requestId;
+    }
+
+    /** 자기 요청의 표시만 지운다. 늦은 응답이 다음 요청의 표시를 지우지 않게 한다. */
+    public void releaseForceCancel(long requestId) {
+        if (activeForceCancelId != null && activeForceCancelId == requestId) {
+            this.activeForceCancelId = null;
+        }
     }
 
     /**

@@ -7,6 +7,7 @@ import com.beomsu.becommerce.payment.internal.PaymentRepository;
 import com.beomsu.becommerce.payment.internal.PaymentHistoryView;
 import com.beomsu.becommerce.payment.internal.PaymentCancelView;
 import com.beomsu.becommerce.payment.internal.PaymentCancelTx;
+import com.beomsu.becommerce.payment.internal.CancelFailures;
 import com.beomsu.becommerce.payment.internal.Payment;
 import java.time.Instant;
 import com.beomsu.becommerce.payment.StuckPaymentInfo;
@@ -14,12 +15,9 @@ import com.beomsu.becommerce.payment.pg.PgApproveCommand;
 import com.beomsu.becommerce.payment.pg.PgApproveResult;
 import com.beomsu.becommerce.payment.pg.PgCancelCommand;
 import com.beomsu.becommerce.payment.pg.PgCancelResult;
-import com.beomsu.becommerce.payment.pg.PgCancelNotRetryableException;
-import com.beomsu.becommerce.payment.pg.PgUnreachableException;
 import com.beomsu.becommerce.payment.pg.PgClient;
 import com.beomsu.becommerce.payment.pg.PgQueryResult;
 import com.beomsu.becommerce.shared.Money;
-import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -262,66 +260,39 @@ public class PaymentService {
     }
 
     /**
-     * 결제 취소(전액/부분) — 취소 사가의 오케스트레이터.
+     * 주문번호로 성공한 결제를 찾아 취소한다(전액/부분). order 모듈의 취소 오케스트레이션이 호출한다.
+     * 전액 포인트 결제(카드 결제 없음)면 취소할 결제가 없으므로 호출되지 않는다.
      *
      * <p>이 메서드에는 {@code @Transactional}이 없다. 대상 확정(tx) → <b>PG 취소(tx 밖)</b> →
      * 결과 반영(tx) 3단계로 나눠, 느린 PG가 DB 커넥션을 붙잡지 않게 한다({@link PaymentCancelTx}).
      */
-    public void cancel(Long paymentId, Money cancelAmount, String reason) {
-        PaymentCancelTx.CancelTarget target = cancelTx.resolveById(paymentId, cancelAmount);
-        PgCancelResult result;
-        try {
-            result = pgClient.cancel(new PgCancelCommand(
-                    target.paymentKey(), cancelAmount.minorUnit(), reason, target.cancelSeq(),
-                    target.provider()));
-        } catch (CallNotPermittedException e) {
-            // 취소 서킷이 열려 PG 로 나가지 않은 호출이다. 번역하지 않으면 강제 취소 승인이 500으로 끝난다(#577).
-            // 타임아웃 · 연결 실패는 HTTP 상태를 정한 뒤 옮긴다(#578).
-            throw new PaymentException("CANCEL_CIRCUIT_OPEN", e.getMessage());
-        }
-        cancelTx.apply(target.paymentKey(), target.cancelSeq(), cancelAmount, reason,
-                result.transactionKey());
+    public void cancelByOrderNo(String orderNo, Money cancelAmount, String reason) {
+        send(cancelTx.resolveByOrderNo(orderNo, cancelAmount), cancelAmount, reason);
     }
 
-    /**
-     * 주문번호로 성공한 결제를 찾아 취소한다. order 모듈의 취소 오케스트레이션이 호출한다.
-     * 전액 포인트 결제(카드 결제 없음)면 취소할 결제가 없으므로 호출되지 않는다.
-     */
-    public void cancelByOrderNo(String orderNo, Money cancelAmount, String reason) {
-        PaymentCancelTx.CancelTarget target = cancelTx.resolveByOrderNo(orderNo, cancelAmount);
+    private void send(PaymentCancelTx.CancelTarget target, Money cancelAmount, String reason) {
         PgCancelResult result;
         try {
             result = pgClient.cancel(new PgCancelCommand(
                     target.paymentKey(), cancelAmount.minorUnit(), reason, target.cancelSeq(),
                     target.provider()));
-        } catch (PgCancelNotRetryableException e) {
-            // PG 내부 예외를 모듈 밖으로 새게 두지 않는다. 호출자(보상 실행기)는 "재시도해도 같다"는
-            // 사실만 알면 되므로 payment 모듈의 코드로 번역해 넘긴다.
-            throw new PaymentException("CANCEL_NOT_RETRYABLE", e.getMessage());
-        } catch (CallNotPermittedException e) {
-            // 취소 서킷이 열려 거절된 호출은 PG 로 나가지 않았다. 번역하지 않으면 보상 실행기의
-            // catch-all 로 빠져 결과 분류 없이(last_outcome = NULL) 기록된다(#477).
-            throw new PaymentException("CANCEL_CIRCUIT_OPEN", e.getMessage());
-        } catch (org.springframework.web.client.ResourceAccessException e) {
-            // 취소 결과가 미확정인 실패도 같은 이유로 payment 모듈의 코드로 번역한다. 보상 실행기가
-            // "재시도하면 되나"뿐 아니라 "결과를 아나"까지 구분해 기록해야 하는데, 그 판별 기준
-            // (connect 단계 실패 = 요청 바이트 미전송)은 PG 어댑터 계층에만 있다. order 모듈이
-            // payment.pg 를 직접 참조할 수 없으므로(모듈 경계) 여기서 판별해 코드로 실어 보낸다.
-            if (PgUnreachableException.isConnectFailure(e)) {
-                throw new PaymentException("CANCEL_CONNECT_FAILED", e.getMessage());
-            }
-            throw new PaymentException("CANCEL_OUTCOME_UNKNOWN", e.getMessage());
-        } catch (org.springframework.web.client.HttpStatusCodeException e) {
-            // 5xx 는 코드와 무관하게 결과 미확정이다(승인 쪽 TossPgClient 와 같은 규칙) — PG 가 처리를
-            // 마쳤을 수 있으므로 확정 실패로 적으면 안 된다. 4xx 는 어댑터가 확정 실패/재시도 무의미로
-            // 이미 분류했거나 그대로 올라온 확정 실패라 기존 흐름을 유지한다.
-            if (e.getStatusCode().is5xxServerError()) {
-                throw new PaymentException("CANCEL_OUTCOME_UNKNOWN", e.getMessage());
-            }
-            throw e;
+        } catch (RuntimeException e) {
+            // PG 예외를 모듈 밖으로 새게 두지 않는다. 호출자(보상 실행기)는 코드로 결과를 나눈다
+            throw CancelFailures.classify(e);
         }
-        cancelTx.apply(target.paymentKey(), target.cancelSeq(), cancelAmount, reason,
-                result.transactionKey());
+        // 반영 단계는 거절을 값으로 돌려준다. 여기는 트랜잭션 밖이라 던져도 바깥 트랜잭션에 표시가 남지 않는다
+        PaymentCancelTx.ApplyResult applied = cancelTx.apply(
+                target.paymentKey(), target.cancelSeq(), cancelAmount, reason, result);
+        if (applied == PaymentCancelTx.ApplyResult.IN_PROGRESS) {
+            throw new PaymentException("CANCEL_IN_PROGRESS", "이 결제의 강제취소가 진행 중이라 취소를 반영하지 않았습니다.");
+        }
+        if (applied == PaymentCancelTx.ApplyResult.ALREADY_SETTLED) {
+            throw new PaymentException("PAYMENT_ALREADY_SETTLED", "이미 전액 취소된 결제입니다.");
+        }
+        if (applied == PaymentCancelTx.ApplyResult.STATE_MISMATCH) {
+            throw new PaymentException("CANCEL_STATE_MISMATCH",
+                    "PG의 취소 상태가 장부와 달라 반영하지 않았습니다. 대사로 확인하세요.");
+        }
     }
 
     /** 주문의 카드 취소 가능 잔액. 성공한 결제가 없으면(전액 포인트 등) 0. */

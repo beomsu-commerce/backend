@@ -1,5 +1,6 @@
 package com.beomsu.becommerce.payment.pg;
 
+import com.beomsu.becommerce.shared.AppClock;
 import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -45,6 +46,10 @@ public class FakePgClient implements PgClient {
 
     private final Map<String, PgPaymentStatus> pgSide = new ConcurrentHashMap<>();
 
+    /** 승인 금액과 취소 이력(멱등키별 한 건). 강제 취소의 조회가 남은 금액과 표식을 본다(ADR-095). */
+    private final Map<String, Long> approvedAmount = new ConcurrentHashMap<>();
+    private final Map<String, Map<String, PgCancelEntry>> cancelEntries = new ConcurrentHashMap<>();
+
     /**
      * {@code timeout-approved-prefix}로 이미 한 번 "타임아웃, PG 측엔 승인 남김"을 응답한 결제 키(#395).
      *
@@ -89,6 +94,8 @@ public class FakePgClient implements PgClient {
         pgSideStatusOnApprove.set(PgPaymentStatus.APPROVED);
         nextCardFingerprint.set(null);
         pgSide.clear();
+        approvedAmount.clear();
+        cancelEntries.clear();
         timeoutApprovedSeen.clear();
         pgSideProcessingByKey.clear();
         firstInProgressAt.set(0);
@@ -187,10 +194,11 @@ public class FakePgClient implements PgClient {
     }
 
     /** PG 측에 승인을 남긴 시각을 적는다(#476). 매입 마감 판정과 승인 → 취소 시간에 쓴다. */
-    private void markPgApproved(String key) {
+    private void markPgApproved(String key, long amount) {
         if (key == null) {
             return;
         }
+        approvedAmount.putIfAbsent(key, amount);
         long now = System.currentTimeMillis();
         firstApprovedAt.compareAndSet(0, now);
         approvedAtMs.putIfAbsent(key, now);
@@ -314,7 +322,7 @@ public class FakePgClient implements PgClient {
             if (timeoutApprovedSeen.add(key)) {
                 // 최초 요청 — PG 측엔 승인을 남기되 우리에겐 타임아웃으로 돌려준다.
                 pgSide.put(key, PgPaymentStatus.APPROVED);
-                markPgApproved(key);
+                markPgApproved(key, command.amount());
                 return PgApproveResult.timeout("주입: 승인됐지만 응답을 못 받음(timeout-approved-prefix)");
             }
             // 같은 멱등키의 재요청(#395 재전송) — 실 PG라면 최초 처리 결과를 그대로 돌려준다.
@@ -345,7 +353,7 @@ public class FakePgClient implements PgClient {
         // 우리에게 무엇을 돌려주든(성공/타임아웃), PG 측에는 지정된 상태를 남긴다.
         pgSide.put(command.paymentKey(), pgSideStatusOnApprove.get());
         if (pgSideStatusOnApprove.get() == PgPaymentStatus.APPROVED) {
-            markPgApproved(command.paymentKey());
+            markPgApproved(command.paymentKey(), command.amount());
         }
 
         PgApproveResult timedOut = sleepForInjectedLatency(latency);
@@ -406,7 +414,11 @@ public class FakePgClient implements PgClient {
             log.info("FAKE_PG_CANCEL key={} approvedAtMs={} canceledAtMs={} sinceApproveMs={} afterCapture={}",
                     command.paymentKey(), approvedAt, now, approvedAt == null ? -1 : now - approvedAt, afterCapture);
         }
-        return new PgCancelResult("fake-tx-" + command.idempotencyKey());
+        String transactionKey = "fake-tx-" + command.idempotencyKey();
+        cancelEntries.computeIfAbsent(command.paymentKey(), k -> new ConcurrentHashMap<>())
+                .putIfAbsent(command.idempotencyKey(), new PgCancelEntry(command.reason(), command.cancelAmount(),
+                        "DONE", AppClock.now(), transactionKey));
+        return new PgCancelResult(transactionKey);
     }
 
     @Override
@@ -435,6 +447,17 @@ public class FakePgClient implements PgClient {
         PgPaymentStatus status = pgSide.getOrDefault(paymentKey, PgPaymentStatus.NOT_FOUND);
         String method = status == PgPaymentStatus.APPROVED ? "CARD" : null;
         return new PgQueryResult(status, method);
+    }
+
+    /** 이 가짜 PG 가 승인하지 않은(또는 재기동 전에 승인한) 결제는 "알 수 없음"이다. */
+    @Override
+    public PgCancelInquiry lookupCancellation(String paymentKey, String provider) {
+        Long amount = approvedAmount.get(paymentKey);
+        if (amount == null) {
+            return PgCancelInquiry.unknown();
+        }
+        var cancels = java.util.List.copyOf(cancelEntries.getOrDefault(paymentKey, Map.of()).values());
+        return PgCancelInquiry.found(amount - cancels.stream().mapToLong(PgCancelEntry::amount).sum(), cancels);
     }
 
     /** 키 끝의 숫자. 없으면 0. */

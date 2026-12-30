@@ -17,6 +17,7 @@ import org.springframework.web.client.RestClient;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -168,12 +169,13 @@ public class TossPgClient implements PgClient {
                     paymentKey, e.getStatusCode(), err.code(), kind);
             // 이미 취소돼 있으면 우리가 원하던 상태다 — 보상 재시도가 멱등하게 끝난다
             if (kind == TossErrorCodes.Kind.ALREADY_CANCELED) {
-                return new PgCancelResult("toss-already-canceled-" + paymentKey);
+                return new PgCancelResult("toss-already-canceled-" + paymentKey, true);
             }
             // 다시 보내도 답이 같은 실패는 재시도와 구분한다. 결제가 없거나(NOT_FOUND_PAYMENT)
             // 환불 기간이 지난 건(EXCEED_MAX_REFUND_DUE) 몇 번을 시도해도 결과가 같아서,
             // 재시도 예산을 태우는 대신 곧바로 운영자에게 넘긴다.
-            if (kind == TossErrorCodes.Kind.NOT_CANCELABLE || kind == TossErrorCodes.Kind.REQUEST_ERROR) {
+            if (kind == TossErrorCodes.Kind.NOT_CANCELABLE || kind == TossErrorCodes.Kind.REQUEST_ERROR
+                    || (!e.getStatusCode().is5xxServerError() && TossErrorCodes.isCancelRejected(err.code()))) {
                 throw new PgCancelNotRetryableException(err.code(), err.message());
             }
             throw e;   // 일시 오류는 위로 던져 보상 재시도로 넘긴다
@@ -193,6 +195,32 @@ public class TossPgClient implements PgClient {
             // 승인 실패가 확정된 것은 아니다. 복구가 유예 시간 동안 다시 묻는다(PgPaymentStatus.MISSING)
             return new PgQueryResult(PgPaymentStatus.MISSING, null);
         }
+    }
+
+    @Override
+    public PgCancelInquiry lookupCancellation(String paymentKey, String provider) {
+        try {
+            return mapInquiry(restClient.get()
+                    .uri("/v1/payments/{key}", paymentKey)
+                    .retrieve()
+                    .body(TossPayment.class));
+        } catch (HttpClientErrorException.NotFound e) {
+            return PgCancelInquiry.unknown();
+        }
+    }
+
+    static PgCancelInquiry mapInquiry(TossPayment resp) {
+        if (resp == null || resp.status() == null || resp.balanceAmount() == null
+                || !List.of("DONE", "PARTIAL_CANCELED", "CANCELED").contains(resp.status())) {
+            return PgCancelInquiry.unknown();
+        }
+        List<PgCancelEntry> cancels = resp.cancels() == null ? List.of() : resp.cancels().stream()
+                .map(c -> new PgCancelEntry(c.cancelReason(), c.cancelAmount() == null ? 0 : c.cancelAmount(),
+                        c.cancelStatus(),
+                        c.canceledAt() == null ? null : OffsetDateTime.parse(c.canceledAt()).toInstant(),
+                        c.transactionKey()))
+                .toList();
+        return PgCancelInquiry.found(resp.balanceAmount(), cancels);
     }
 
     // --- 응답 매핑 (HTTP 없이 단위 테스트 가능하도록 static) ---
@@ -269,7 +297,11 @@ public class TossPgClient implements PgClient {
     record TossPayment(String status, String method, Long totalAmount, Long balanceAmount,
                        List<Cancel> cancels, Card card) {
         @JsonIgnoreProperties(ignoreUnknown = true)
-        record Cancel(String transactionKey, Long cancelAmount) {
+        record Cancel(String transactionKey, Long cancelAmount, String cancelReason, String cancelStatus,
+                      String canceledAt) {
+            Cancel(String transactionKey, Long cancelAmount) {
+                this(transactionKey, cancelAmount, null, null, null);
+            }
         }
 
         /**

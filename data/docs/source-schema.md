@@ -18,7 +18,7 @@
 | `products` | 상품 | V1, V53, V84 |
 | `orders` | 주문 | V1, V84 |
 | `order_items` | 주문 안의 상품 한 줄 | V1, V84 |
-| `payments` | 결제 한 건 | V1, V19, V32, V46, V67 |
+| `payments` | 결제 한 건 | V1, V19, V32, V46, V67, V87 |
 | `payment_history` | 결제 상태 전이 한 번 | V1 |
 | `internal_records` | 승인(seq 0) 또는 취소(seq 1..N) 한 번 | V1, V21, V25 |
 | `settlement_items` | 정산 대상 결제 한 건 | V1, V9, V27, V28, V37, V49, V72, V83, V85 |
@@ -30,7 +30,7 @@
 |---|---|---|
 | `sellers` | `representative_name`, `payout_account`, `representative_birth_date` | 개인정보. 데이터 실험에 쓰지 않음 |
 | `products` | `description`, `image_url`, `featured`, `subcategory_code`(V56), `product_type` · `colour_code` · `colour_name`(V57) | 화면과 검색 필터용. 집계에 쓰지 않음 |
-| `payments` | `card_fingerprint`, `recovery_attempts`, `recovery_next_at` | 사기 탐지와 복구 배치의 내부 상태 |
+| `payments` | `card_fingerprint`, `recovery_attempts`, `recovery_next_at`, `active_force_cancel_id` · `force_cancel_count`(V87) | 사기 탐지, 복구 배치, 강제 취소의 내부 상태 |
 | `settlements` | `payout_hold_reason`, `payout_instruction_reference`, `payout_reconciled_at`, `payout_reconciliation_*`, `payout_report_*`(V65) | 지급 대사. 이 프로젝트 범위 밖 |
 
 ## 가져오지 않은 표

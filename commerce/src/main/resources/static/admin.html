@@ -288,7 +288,7 @@
   <!-- ══ 강제취소 ══ -->
   <section id="fc-sec">
     <h1>강제취소 · 2인 승인 (maker-checker)</h1>
-    <div class="desc">요청자와 승인자가 반드시 달라야 실행됩니다. 요청자 본인이 승인하면 MAKER_CHECKER_VIOLATION으로 차단.</div>
+    <div class="desc">요청자와 승인자가 달라야 실행됩니다. 결과 모름(OUTCOME_UNKNOWN)은 다시 승인하지 않고 조회 확정을 기다리거나, 유예가 지난 뒤 승인자가 아닌 관리자가 PG 화면을 보고 확정합니다.</div>
     <div class="panel">
       <div class="row">
         <label>결제ID</label><input id="fcPid" type="number" value="1" style="width:80px">
@@ -296,9 +296,20 @@
         <button class="warn" onclick="fcRequest()">강제취소 요청</button>
       </div>
       <div class="row" style="margin-top:8px">
-        <button onclick="adm('GET','/api/v1/admin/force-cancels?status=REQUESTED','fc')">승인 대기 목록</button>
+        <label>상태</label><select id="fcStatus">
+          <option value="REQUESTED">REQUESTED (승인 대기)</option><option value="EXECUTING">EXECUTING (실행 중)</option>
+          <option value="OUTCOME_UNKNOWN">OUTCOME_UNKNOWN (결과 모름)</option><option value="FAILED">FAILED (실패)</option>
+          <option value="EXECUTED">EXECUTED (취소됨)</option><option value="REJECTED">REJECTED (거부)</option></select>
+        <button onclick="fcList()">목록</button>
         <label>요청ID</label><input id="fcRid" type="number" value="1" style="width:70px">
         <button class="ghost" onclick="fcApprove()">승인 = 실행</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label>확정 근거</label><input id="fcBasis" type="text" style="width:220px" placeholder="PG 화면에서 확인한 내용">
+        <label>PG 거래키</label><input id="fcTxKey" type="text" style="width:160px">
+        <label>취소 시각</label><input id="fcAt" type="datetime-local" step="1">
+        <button class="ghost" onclick="fcResolve(true)">취소됨으로 확정</button>
+        <button class="warn" onclick="fcResolve(false)">취소 안 됨으로 확정</button>
       </div>
       <div class="mk-note" id="fcNote"></div>
       <div class="list" id="fc"></div>
@@ -410,7 +421,7 @@ function esc(v){
 function fmt(v){if(v==null)return '<span style="color:var(--sub)">null</span>';const s=String(v);
   const safe=esc(s);
   const map={PAID:'green',DONE:'green',EXECUTED:'green',PAID_OUT:'green',SETTLED:'green',CONFIRMED:'green',ACTIVE:'green',SUCCESS:'green',WON:'green',
-    REQUESTED:'amber',PENDING:'amber',CREATED:'amber',OPEN:'amber',IN_GRACE_PERIOD:'amber',ON_HOLD:'amber',SOFT_DECLINE:'amber',UNKNOWN:'amber',
+    REQUESTED:'amber',EXECUTING:'amber',OUTCOME_UNKNOWN:'amber',PENDING:'amber',CREATED:'amber',OPEN:'amber',IN_GRACE_PERIOD:'amber',ON_HOLD:'amber',SOFT_DECLINE:'amber',UNKNOWN:'amber',
     FAILED:'red',REJECTED:'red',CANCELED:'red',HARD_DECLINE:'red',LOST:'red',BLOCK:'red'};
   // 상태 배지는 map에 있는 <b>알려진 값</b>일 때만 붙는다(그 값들은 코드가 정한 enum이라 안전).
   // 그 외 임의 문자열은 반드시 이스케이프한 것을 낸다 — 자르기도 원본에서 하고 그 결과를 이스케이프한다.
@@ -771,10 +782,27 @@ async function fcRequest(){
   if(r.ok){$('fcRid').value=r.data.id;$('fcNote').textContent='요청 생성됨(id='+r.data.id+', 요청자='+r.data.requestedBy+'). 다른 관리자로 로그인해 승인하세요.';}
   renderList('fc',r.data);
 }
+async function fcList(){
+  const r=await api('GET','/api/v1/admin/force-cancels?status='+$('fcStatus').value);
+  const rows=(r.ok&&r.data&&r.data.content)||[];
+  if(!rows.length){$('fc').innerHTML='<div class="hint">(비어 있음)</div>';return}
+  const cols={id:'요청ID',paymentId:'결제ID',cancelAmount:'금액',status:'상태',requestedBy:'요청자',approvedBy:'승인자',
+    failureReason:'사유',resolvedBy:'확정자',resolveNote:'확정 근거'};
+  const long=['failureReason','resolveNote'];
+  $('fc').innerHTML='<table><thead><tr>'+Object.values(cols).map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+
+    rows.map(row=>'<tr>'+Object.keys(cols).map(c=>'<td>'+(long.includes(c)?esc(row[c]):fmt(row[c]))+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+}
 async function fcApprove(){
   const r=await api('POST','/api/v1/admin/force-cancels/'+$('fcRid').value+'/approve');
-  $('fcNote').textContent = r.ok ? '승인=실행 완료 (EXECUTED)' : '⚠ '+(r.data&&r.data.message||r.status)+' — 요청자 본인은 승인 불가(maker-checker)';
-  renderList('fc',r.data);
+  $('fcNote').textContent = r.ok ? '승인=실행 완료 (EXECUTED)'
+    : '⚠ '+(r.data&&r.data.message||r.status)+(r.status===504?' 다시 승인하지 말고 목록에서 결과를 확인하세요.':'');
+}
+async function fcResolve(canceled){
+  const at=$('fcAt').value;
+  const r=await api('POST','/api/v1/admin/force-cancels/'+$('fcRid').value+'/resolve',
+    {canceled,note:$('fcBasis').value.trim(),pgTransactionKey:canceled?$('fcTxKey').value.trim():null,
+     canceledAt:canceled&&at?new Date(at).toISOString():null});
+  $('fcNote').textContent = r.ok ? '확정 완료 ('+r.data.status+')' : '⚠ '+(r.data&&r.data.message||r.status);
 }
 // ── FDS ──
 async function frAct(act){
