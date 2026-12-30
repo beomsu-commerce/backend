@@ -17,6 +17,7 @@ import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.modulith.events.IncompleteEventPublications;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockReset;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
@@ -55,8 +56,15 @@ class OrderAfterForceCancelMySqlTest extends OrderAfterForceCancelScenarios {
     @MockitoBean
     ResilientPgClient pgClient;
 
-    @MockitoSpyBean
+    /**
+     * 앞 시험의 리스너가 아직 부르는 중에 스파이를 다시 준비하지 않도록 한 번만 준비하고 시험 사이에 초기화하지 않는다. 답은
+     * 지금 시험의 것을 쓴다.
+     */
+    @MockitoSpyBean(reset = MockReset.NONE)
     ForceCancelOrderTx listenerTx;
+
+    private static Object preparedSpy;
+    private static volatile OrderAfterForceCancelMySqlTest current;
 
     @Autowired PurchaseConfirmationService purchaseConfirmationService;
     @Autowired IncompleteEventPublications publications;
@@ -76,7 +84,11 @@ class OrderAfterForceCancelMySqlTest extends OrderAfterForceCancelScenarios {
         when(pgClient.cancel(any())).thenAnswer(i -> stub.cancel(i.getArgument(0)));
         when(pgClient.lookupCancellation(anyString(), nullable(String.class)))
                 .thenAnswer(i -> stub.lookupCancellation(i.getArgument(0), i.getArgument(1)));
-        doAnswer(this::onApply).when(listenerTx).apply(any());
+        current = this;
+        if (preparedSpy != listenerTx) {
+            doAnswer(i -> current.onApply(i)).when(listenerTx).apply(any());
+            preparedSpy = listenerTx;
+        }
     }
 
     private Object onApply(InvocationOnMock invocation) throws Throwable {

@@ -1,5 +1,6 @@
 package com.beomsu.becommerce.order.internal;
 
+import com.beomsu.becommerce.fraud.internal.FraudPostHocListener;
 import com.beomsu.becommerce.payment.pg.LedgerPgStub;
 import com.beomsu.becommerce.payment.pg.ResilientPgClient;
 import com.beomsu.becommerce.testsupport.SharedContainers;
@@ -9,6 +10,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockReset;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
@@ -36,9 +38,18 @@ class CustomerCancelSettlementMySqlTest extends CustomerCancelSettlementScenario
     @MockitoBean
     ResilientPgClient pgClient;
 
-    /** 강제 취소의 반영 시점은 시나리오가 정한다. */
-    @MockitoSpyBean
+    /** 결제 확정 뒤 비동기로 {@code PaymentService} 를 부른다. 스파이를 준비하는 시나리오와 겹치지 않게 대역으로 둔다. */
+    @MockitoBean
+    FraudPostHocListener fraudListener;
+
+    /**
+     * 강제 취소의 반영 시점은 시나리오가 정한다. 앞 시험의 리스너가 아직 부르는 중에 다시 준비하지 않도록 한 번만 준비하고
+     * 시험 사이에 초기화하지 않는다.
+     */
+    @MockitoSpyBean(reset = MockReset.NONE)
     ForceCancelOrderTx listenerTx;
+
+    private static Object preparedSpy;
 
     private final LedgerPgStub stub = new LedgerPgStub();
 
@@ -53,8 +64,11 @@ class CustomerCancelSettlementMySqlTest extends CustomerCancelSettlementScenario
         when(pgClient.cancel(any())).thenAnswer(i -> stub.cancel(i.getArgument(0)));
         when(pgClient.lookupCancellation(anyString(), nullable(String.class)))
                 .thenAnswer(i -> stub.lookupCancellation(i.getArgument(0), i.getArgument(1)));
-        doAnswer(i -> OrderAfterForceCancelScenarios.MANUAL.get() ? i.callRealMethod() : null)
-                .when(listenerTx).apply(any());
+        if (preparedSpy != listenerTx) {
+            doAnswer(i -> OrderAfterForceCancelScenarios.MANUAL.get() ? i.callRealMethod() : null)
+                    .when(listenerTx).apply(any());
+            preparedSpy = listenerTx;
+        }
     }
 
     @Override
