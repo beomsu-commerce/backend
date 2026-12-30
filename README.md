@@ -363,6 +363,20 @@ docker compose --profile monitoring up -d prometheus grafana
 - 각 실행은 인프라 초기화, 앱 기동, k6 실행, 리포트 생성을 한 번에 수행한다
 - 결과는 `docs/performance/runs/<실행 시각>-<프로파일>/report.md`에 남는다
 
+개인화 측정(`tools/run-*.sh` 일부)은 [personalization](https://github.com/beomsu-commerce/personalization) 저장소를 함께 쓴다. 두 저장소를 나란히 clone하고 상대 위치를 환경 변수로 넘긴다
+
+```bash
+git clone https://github.com/beomsu-commerce/backend.git
+git clone https://github.com/beomsu-commerce/personalization.git
+cd backend
+./gradlew -p commerce bootJar
+docker compose -p pay up -d mysql redis
+PERSONALIZATION_DIR=../personalization bash tools/run-inference-overload.sh
+```
+
+- backend 스크립트는 `PERSONALIZATION_DIR`의 `personalization/docs/runs/`에 결과를 남긴다. `OUT` 또는 `OUT_DIR`을 직접 주면 변수가 필요 없다
+- personalization 스크립트는 `BACKEND_DIR`로 이 저장소의 jar와 도구를 찾는다
+
 ## 문서 읽는 순서
 
 1. [결제 도메인 핵심 개념](docs/02-결제도메인-핵심개념.md)

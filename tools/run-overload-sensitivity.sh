@@ -7,7 +7,14 @@
 # C: 관측 추정(OBSERVED) — B 와 같은 오판 조건, 그리고 제대로 알 때(예산 100ms, 160·320/s)
 set -euo pipefail
 PARTS=("$@"); [ $# -eq 0 ] && PARTS=(A B C)
-OUT=${OUT:-personalization/docs/runs/$(date +%Y%m%d)-overload-sensitivity}
+. "$(dirname "$0")/lib/peer-repo.sh"
+# 결과 기본 위치는 personalization 저장소다. OUT 를 직접 주면 그 저장소는 필요 없다.
+OUT=${OUT:-}
+if [ -z "$OUT" ]; then
+  PEER_HINT="결과를 다른 곳에 남기려면 OUT 를 준다" \
+    require_peer PERSONALIZATION_DIR beomsu-commerce/personalization personalization/docs/runs
+  OUT="$PERSONALIZATION_DIR/personalization/docs/runs/$(date +%Y%m%d)-overload-sensitivity"
+fi
 mkdir -p "$OUT"
 for P in "${PARTS[@]}"; do
   case "$P" in

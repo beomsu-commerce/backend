@@ -16,7 +16,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 STAMP=$(date +%Y%m%d-%H%M%S)
-OUT=${OUT_DIR:-personalization/docs/runs/${STAMP}-e6-캐시-압축-임계값}
+. tools/lib/peer-repo.sh
+# 결과 기본 위치는 personalization 저장소다. OUT_DIR 를 직접 주면 그 저장소는 필요 없다.
+OUT=${OUT_DIR:-}
+if [ -z "$OUT" ]; then
+  PEER_HINT="결과를 다른 곳에 남기려면 OUT_DIR 를 준다" \
+    require_peer PERSONALIZATION_DIR beomsu-commerce/personalization personalization/docs/runs
+  OUT="$PERSONALIZATION_DIR/personalization/docs/runs/${STAMP}-e6-캐시-압축-임계값"
+fi
 RAW="$OUT/raw"
 mkdir -p "$RAW"
 
