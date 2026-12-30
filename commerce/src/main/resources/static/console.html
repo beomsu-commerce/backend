@@ -367,7 +367,15 @@ async function cancel(){
     setTimeout(refresh,600);
     return;
   }
-  if(r.ok||(r.data&&r.data.code==='CANCEL_CLOSED_BY_OPERATOR')){delete cancelKeys[id];$('balHint').textContent='';}
+  const code=r.data&&r.data.code;
+  // 환불됐는지 모르는 동안은 같은 키로 다시 확인한다
+  if(code==='CANCEL_OUTCOME_UNKNOWN'){
+    $('balHint').textContent='환불됐는지 확인 중. 새로 취소하지 말고, 취소를 다시 눌러 확인';
+    return;
+  }
+  // 환불되지 않은 취소는 새 키로 다시 요청한다
+  if(code==='CANCEL_NOT_PERFORMED'){delete cancelKeys[id];$('balHint').textContent='환불되지 않음, 새로 취소';return;}
+  if(r.ok||code==='CANCEL_CLOSED_BY_OPERATOR'){delete cancelKeys[id];$('balHint').textContent='';}
   if(r.ok) setTimeout(refresh,600);
 }
 async function purchaseConfirm(){

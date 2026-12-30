@@ -24,6 +24,7 @@ public class OrderQueryService {
 
     private final OrderRepository orderRepository;
     private final PaymentService paymentService;
+    private final CustomerCancelRepository customerCancels;
 
     /**
      * 주문 상세 조회(결제 상태 포함). 주문 로드 → <b>소유권 검증</b> → 대표 결제 상태 조회 순.
@@ -41,7 +42,9 @@ public class OrderQueryService {
                 .toList();
         return new OrderDetailView(order.getOrderNo(), order.getStatus().name(),
                 order.getTotalAmount(), items, paymentStatus,
-                order.getExpiresAt(), order.getCreatedAt());
+                order.getExpiresAt(), order.getCreatedAt(),
+                customerCancels.findFirstByOrderNoOrderByIdDesc(orderNo).map(OrderDetailView.LastCancel::of)
+                        .orElse(null));
     }
 
     /**
