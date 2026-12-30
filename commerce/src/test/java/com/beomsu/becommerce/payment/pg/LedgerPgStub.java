@@ -45,7 +45,9 @@ public class LedgerPgStub implements PgClient {
     public static final class ServerDied extends Error {
     }
 
-    public enum Lookup { NORMAL, NOT_FOUND, EMPTY, CIRCUIT_OPEN, UNSUPPORTED, BREAKER_OPEN }
+    public enum Lookup { NORMAL, NOT_FOUND, EMPTY, CIRCUIT_OPEN, UNSUPPORTED, BREAKER_OPEN,
+        /** 처리한 취소가 조회에 아직 나타나지 않는다 */
+        NOT_YET_VISIBLE }
 
     private static final class Account {
         long amount;
@@ -250,8 +252,13 @@ public class LedgerPgStub implements PgClient {
             case UNSUPPORTED -> PgCancelInquiry.cancelUnsupported();
             case BREAKER_OPEN -> throw CallNotPermittedException
                     .createCallNotPermittedException(CircuitBreaker.ofDefaults("stub-query"));
+            case NOT_YET_VISIBLE -> beforeCancels(paymentKey);
             case NORMAL -> snapshot(paymentKey);
         };
+    }
+
+    private synchronized PgCancelInquiry beforeCancels(String paymentKey) {
+        return PgCancelInquiry.found(accounts.get(paymentKey).amount, List.of());
     }
 
     private synchronized PgCancelInquiry snapshot(String paymentKey) {

@@ -37,7 +37,7 @@ public interface CustomerCancelRepository extends JpaRepository<CustomerCancel, 
             + "com.beomsu.becommerce.order.internal.CustomerCancelStatus.OUTCOME_UNKNOWN) order by c.nextRetryAt")
     List<Long> findUnresolvedDue(@Param("now") Instant now, Pageable page);
 
-    /** 주문 행을 먼저 잠근 뒤에 부른다. 실패 기록만 이 행을 혼자 잠근다. */
+    /** 주문이나 결제도 잠그는 트랜잭션은 그 둘을 먼저 잠근 뒤에 부른다. 이 행을 잡은 채 주문이나 결제를 잠그지 않는다. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from CustomerCancel c where c.id = :id")
     Optional<CustomerCancel> findByIdForUpdate(@Param("id") long id);

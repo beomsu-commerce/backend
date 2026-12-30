@@ -904,6 +904,26 @@ abstract class CustomerCancelSettlementScenarios {
     }
 
     @Test
+    @DisplayName("PG 가 환불했다고 답한 취소는 유예가 지나도록 조회에 안 보여도 환불 안 됨으로 닫지 않음")
+    void confirmedRefundIsNotClosedWhileInvisible() {
+        Paid p = paid(10_000, 0);
+        failRecordThreeTimes();
+        assertPending(() -> http(p, key(), 3_000));
+        expire(p.orderNo(), 31);
+
+        pg().lookup(LedgerPgStub.Lookup.NOT_YET_VISIBLE);
+        cancelService.checkUnknownOutcomes(1000);
+
+        assertThat(rowStatus(p)).containsExactly("OUTCOME_UNKNOWN");
+        assertThat(lastCancel(p)).isEqualTo("PROCESSING");
+
+        pg().lookup(LedgerPgStub.Lookup.NORMAL);
+        checkDue(p);
+        assertThat(rowStatus(p)).containsExactly("SETTLED");
+        assertRefundedOnce(p, 3_000);
+    }
+
+    @Test
     @DisplayName("보내기 전의 DB 오류는 202 가 아니고 PG 를 부르지 않으며 행이 남지 않음")
     void failureBeforeSendIsNotPending() {
         Paid p = paid(10_000, 0);
