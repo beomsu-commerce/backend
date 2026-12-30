@@ -7,6 +7,20 @@
 > 이 파일은 2026-09-20에 만들었다. 그 이전 릴리스는 GitHub Releases에만 있고 여기로 옮기지 않았다
 > (커밋 로그와 ADR이 그 시기의 기록이다). 여기서부터는 릴리스마다 아래에 한 절씩 더한다.
 
+## Unreleased — 전액 강제 취소가 주문을 닫는다 (#594)
+
+### 변경
+
+- 카드, 포인트, 월렛 잔액이 모두 0이 되면 주문을 `CANCELED`로 바꾸고 적립을 회수한다. 포인트나 월렛이 남으면 `PAID`로 두고, 고객이 남은 몫을 취소하면 닫힌다
+- 강제 취소는 재고를 되돌리지 않는다. 닫힌 주문은 `/api/v1/admin/stock-checks` 목록에 남고 운영자가 `RESTORED`(재고 수량을 올림)나 `NOT_RETURNED`(기록만)로 끝낸다
+- 정합성 검사 `STOCK_CHECK_OVERDUE`와 `StockCheckOverdue` 경보(warning) 추가
+- DB 마이그레이션 V88: `point_histories.source_key`, `stock_checks`
+- 이미 `PAID`로 남은 주문은 고치지 않는다. [확인 절차](docs/43-강제취소-주문-확인-절차.md)
+
+### 왜
+
+[ADR-097](docs/adr/ADR-097-order-after-force-cancel.md)
+
 ## Unreleased — 고객 취소가 PG의 취소 금액을 확인한 뒤 성공으로 답한다 (#590)
 
 ### 변경

@@ -40,6 +40,9 @@
 | 409 | `DUPLICATE_REQUEST` | 같은 요청이 동시에 들어와 유니크 제약에 부딪힘(예: 찜 동시 추가). 결과는 이미 의도한 대로이므로 다시 조회 |
 | 409 | `CANCEL_IN_PROGRESS` | 같은 주문의 다른 줄 취소(진행 표식 임대 5분)나 같은 결제의 강제 취소가 진행 중이거나, 같은 결제의 다른 고객 취소가 먼저 끝남. 잠시 후 주문을 다시 조회 |
 | 409 | `CANCEL_STATE_MISMATCH` | 취소를 계획한 뒤 결제 잔액이나 환불액이 바뀜. PG에 남은 금액이나 "이미 취소됨" 응답이 장부와 다른 경우 포함. 주문을 다시 조회하고 판단 |
+| 404 | `STOCK_CHECK_NOT_FOUND` | 재고 확인 항목 없음 |
+| 409 | `STOCK_CHECK_ALREADY_DECIDED` | 이미 끝난 재고 확인. 수량은 바뀌지 않음 |
+| 409 | `STOCK_CHECK_RESTORE_FAILED` | 재고 행이 없는 상품이 있어 되돌리지 못함. 결정은 남지 않음 |
 | 409 | `PREVIOUS_CANCEL_UNRESOLVED` | 결과를 모르는 앞 취소의 응답이 돌아와 이번 취소는 반영하지 않음. 카드 환불분이 앞 취소와 같아지는 총액으로 다시 요청(ADR-096) |
 | 409 | `PAYMENT_ALREADY_SETTLED` | 이미 전액 취소된 결제의 취소 |
 | 409 | `CANCEL_NOT_RETRYABLE` | PG가 취소를 거절하기로 확정. 다시 보내도 결과가 같음 |
@@ -353,6 +356,25 @@
 - `pgTransactionKey`는 64자까지다
 - `canceledAt`은 지난 시각이어야 하고, 이번 승인 시각보다 1분(PG와의 시계 차이 여유) 넘게 앞설 수 없다
 - 입력 오류는 `INVALID_RESOLUTION`(400), 감사 로그 `AUDIT`에 남긴다
+
+### 4.1 재고 확인 (ADR-097)
+
+강제 취소로 닫혀 재고를 되돌리지 않은 주문의 목록이다. ADMIN.
+
+| 메서드 | 경로 | 기능 |
+|---|---|---|
+| GET | `/api/v1/admin/stock-checks?status=PENDING` | 목록. `status`는 `PENDING`(기본), `RESTORED`, `NOT_RETURNED`. 최신 순 20건 페이지 |
+| POST | `/api/v1/admin/stock-checks/{id}/decide` | `{"decision": "RESTORED"}` 또는 `{"decision": "NOT_RETURNED"}` |
+
+```json
+{ "id": 1, "orderNo": "...", "status": "RESTORED", "decidedBy": "3", "decidedAt": "2026-12-31T05:00:00Z",
+  "stockChanged": true, "restored": [{ "productId": 10, "quantity": 1 }], "message": "재고 수량을 올렸습니다." }
+```
+
+- `RESTORED`는 취소되지 않은 줄의 재고를 올린다. `NOT_RETURNED`는 기록만 남기고 `stockChanged`가 `false`, `restored`가 빈 목록이다
+- 결정은 한 번만 남는다. 다시 보내면 409 `STOCK_CHECK_ALREADY_DECIDED`
+- 같은 주문의 줄 취소가 정산 전이면 `RESTORED`는 409 `CANCEL_IN_PROGRESS`
+- 결정한 관리자는 인증 정보에서 가져오고 감사 로그 `AUDIT`에 남긴다
 
 ---
 
