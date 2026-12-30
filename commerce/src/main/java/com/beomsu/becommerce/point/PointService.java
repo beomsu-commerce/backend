@@ -138,6 +138,26 @@ public class PointService {
      * 이미 적립분을 소진했으면 잔액이 음수가 될 수 있다(파밍 방지 — 이후 적립으로 상계).
      */
     public void reverseEarn(long userId, long requestedAmount, String orderNo) {
+        clawBack(userId, requestedAmount, orderNo, null);
+    }
+
+    /**
+     * 요청 키마다 한 번만 회수한다(ADR-097). 캡과 음수 잔액은 {@link #reverseEarn} 과 같다. 호출자가 같은 주문의
+     * 처리를 줄 세워야 하고, 겹치면 {@code source_key} 유니크 제약이 막는다.
+     */
+    public void reverseEarnOnce(long userId, long requestedAmount, String orderNo, String sourceKey) {
+        if (historyRepository.existsBySourceKey(sourceKey)) {
+            return;
+        }
+        clawBack(userId, requestedAmount, orderNo, sourceKey);
+    }
+
+    /** 이 주문에 남은 적립을 모두 회수한다(주문을 닫을 때). */
+    public void reverseRemainingEarn(long userId, String orderNo) {
+        clawBack(userId, Long.MAX_VALUE, orderNo, null);
+    }
+
+    private void clawBack(long userId, long requestedAmount, String orderNo, String sourceKey) {
         if (requestedAmount <= 0) {
             return;
         }
@@ -151,7 +171,7 @@ public class PointService {
                 .orElseGet(() -> PointAccount.of(userId, 0));
         account.reverseEarn(clawback); // 잔액 음수 허용
         accountRepository.saveAndFlush(account);
-        historyRepository.save(PointHistory.of(userId, PointHistoryType.EARN_REVERSAL, clawback, orderNo));
+        historyRepository.save(PointHistory.of(userId, PointHistoryType.EARN_REVERSAL, clawback, orderNo, sourceKey));
     }
 
     /** 잔액 조회 — 계정이 없으면 0. */

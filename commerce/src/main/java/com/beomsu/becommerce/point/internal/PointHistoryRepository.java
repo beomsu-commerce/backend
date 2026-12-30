@@ -13,6 +13,9 @@ public interface PointHistoryRepository extends JpaRepository<PointHistory, Long
     /** 멱등 판정: 같은 주문에 대해 같은 유형(USE/RESTORE/EARN) 이력이 이미 있는지. */
     boolean existsByOrderNoAndType(String orderNo, PointHistoryType type);
 
+    /** 같은 요청 키의 이력이 있는지. */
+    boolean existsBySourceKey(String sourceKey);
+
     /** 최근 포인트 이력 — 최신순. 잔액 조회 화면에 함께 싣는다. */
     List<PointHistory> findTop20ByUserIdOrderByIdDesc(long userId);
 

@@ -41,6 +41,10 @@ public class PointHistory {
     @Column(nullable = false)
     private Instant createdAt;
 
+    /** 같은 요청의 처리를 한 번만 남기는 키(유니크). 요청 키가 없는 이력은 null. */
+    @Column(length = 64, unique = true)
+    private String sourceKey;
+
     private PointHistory(long userId, PointHistoryType type, long amount, String orderNo) {
         this.userId = userId;
         this.type = type;
@@ -51,5 +55,12 @@ public class PointHistory {
 
     public static PointHistory of(long userId, PointHistoryType type, long amount, String orderNo) {
         return new PointHistory(userId, type, amount, orderNo);
+    }
+
+    public static PointHistory of(long userId, PointHistoryType type, long amount, String orderNo,
+                                  String sourceKey) {
+        PointHistory history = new PointHistory(userId, type, amount, orderNo);
+        history.sourceKey = sourceKey;
+        return history;
     }
 }
