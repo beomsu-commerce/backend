@@ -262,4 +262,18 @@ class CancelServiceTest {
 
         verify(walletService, org.mockito.Mockito.never()).refund(1L, 5_000, order.getOrderNo());
     }
+
+    @Test
+    @DisplayName("카드와 월렛을 함께 환불하는 사이 다른 취소가 월렛을 돌려줬으면 남은 월렛만 돌려준다(#597)")
+    void cardAndWalletCancelRefundsOnlyWalletLeft() {
+        Order order = paidOrderOf(100L, 2);
+        when(walletService.refundableAmount(order.getOrderNo())).thenReturn(5_000L, 1_000L);
+        when(paymentService.cardBalance(order.getOrderNo())).thenReturn(15_000L);
+
+        CancelResult result = service.cancel(order.getOrderNo(), 8_000, "취소", 1L);
+
+        assertThat(result.refundedWallet()).isEqualTo(1_000);
+        assertThat(result.refundedCard()).isEqualTo(3_000);
+        verify(walletService).refund(1L, 1_000, order.getOrderNo());
+    }
 }

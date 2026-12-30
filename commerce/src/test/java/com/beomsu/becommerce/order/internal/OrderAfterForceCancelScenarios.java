@@ -285,9 +285,7 @@ abstract class OrderAfterForceCancelScenarios {
     @DisplayName("줄 취소의 임대가 지나 운영자가 재고를 되돌린 뒤 늦은 정산이 와도 재고는 한 번만 오름")
     void lateLineSettleAfterRestored() {
         Paid p = paid(10_000, 0);
-        long itemId = jdbc.queryForObject("select i.id from order_items i join orders o on o.id = i.order_id"
-                + " where o.order_no = ?", Long.class, p.orderNo());
-        CancelTx.Plan plan = cancelTx.planLine(p.orderNo(), itemId, p.userId(),
+        CancelTx.Plan plan = cancelTx.planLine(p.orderNo(), itemId(p), p.userId(),
                 LineCancelCalculator.BelowMinimumPolicy.KEEP);
         deliver(force(p, 10_000));
         jdbc.update("update orders set line_cancel_started_at = null where order_no = ?", p.orderNo());
@@ -448,6 +446,50 @@ abstract class OrderAfterForceCancelScenarios {
 
         assertThat(reversed(p)).isEqualTo(50);
         assertThat(status(p)).isEqualTo("PAID");
+    }
+
+    @Test
+    @DisplayName("같은 잔액으로 계획한 부분 취소 둘이 합쳐 잔액을 모두 쓰면 주문이 닫히고 재고가 돌아옴")
+    void overlappingPartialsThatUseUpBalanceClose() {
+        Paid p = paid(8_000, 2_000);
+        CancelTx.Plan large = cancelTx.plan(p.orderNo(), 9_000, p.userId());
+        cancelService.cancel(p.orderNo(), 3_000, "변심", p.userId());
+        paymentService.cancelByOrderNo(p.orderNo(), Money.krw(7_000), "변심");
+
+        CancelResult result = settle(p, large);
+
+        assertThat(result.refundedPoint()).isZero();
+        assertThat(result.fullyCanceled()).isTrue();
+        assertThat(status(p)).isEqualTo("CANCELED");
+        assertThat(stock(p.productId())).isEqualTo(3);
+        assertThat(checks(p)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("마지막 줄 취소가 카드를 환불하는 사이 포인트만 돌려주는 취소가 끝나도 주문이 닫힘")
+    void lastLineClosesAfterPointOnlyCancel() {
+        Paid p = paid(8_000, 2_000);
+        int pgCalls = pg().cancelCalls().size();
+        CancelTx.Plan line = cancelTx.planLine(p.orderNo(), itemId(p), p.userId(),
+                LineCancelCalculator.BelowMinimumPolicy.KEEP);
+        cancelService.cancel(p.orderNo(), 2_000, "변심", p.userId());
+        paymentService.cancelByOrderNo(p.orderNo(), Money.krw(8_000), "변심");
+
+        CancelResult result = settle(p, line);
+
+        assertThat(result.refundedPoint()).as("이번에 돌려준 포인트").isZero();
+        assertThat(jdbc.queryForList("select amount from point_histories where order_no = ? and type = 'REFUND'",
+                Long.class, p.orderNo())).as("포인트 환불 이력").containsExactly(2_000L);
+        assertThat(pg().cancelCalls()).as("PG 취소 호출").hasSize(pgCalls + 1);
+        assertThat(paymentService.cardBalance(p.orderNo())).isZero();
+        assertThat(status(p)).isEqualTo("CANCELED");
+        assertThat(stock(p.productId())).isEqualTo(3);
+        assertThat(reversed(p)).isEqualTo(80);
+    }
+
+    private long itemId(Paid p) {
+        return jdbc.queryForObject("select i.id from order_items i join orders o on o.id = i.order_id"
+                + " where o.order_no = ?", Long.class, p.orderNo());
     }
 
     // ---- 재고 확인 ----

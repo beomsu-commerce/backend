@@ -56,7 +56,8 @@ class OrderClosure {
         pointService.reverseRemainingEarn(order.getUserId(), order.getOrderNo());
     }
 
-    private boolean nothingLeft(String orderNo) {
+    /** 지금 읽은 카드 · 포인트 · 월렛 잔액의 합이 0인지. */
+    boolean nothingLeft(String orderNo) {
         return paymentService.cardBalance(orderNo)
                 + pointService.refundableAmount(orderNo)
                 + walletService.refundableAmount(orderNo) == 0;

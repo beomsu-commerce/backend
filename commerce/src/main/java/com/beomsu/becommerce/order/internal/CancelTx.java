@@ -163,11 +163,12 @@ class CancelTx {
                 throw new OrderException("CANCEL_STATE_MISMATCH",
                         "같은 주문의 다른 취소가 먼저 끝났습니다. 주문을 다시 조회해 주세요.");
             }
-            if (plan.orderItemId() != null) {
+            // 줄 취소는 줄마다 환불액이 정해져 있다. 마지막 줄이면 남은 돈이 모두 돌아가는 것이라 줄여서 마칠 수 있다
+            if (plan.orderItemId() != null && !plan.fully()) {
                 throw new OrderException("CANCEL_STATE_MISMATCH",
                         "같은 주문의 다른 취소와 겹쳐 취소를 마무리하지 못했습니다. 고객센터에 문의해 주세요.");
             }
-            // 카드는 이미 환불됐다. 여기서 멈추면 전액 취소인 주문이 PAID 로 남아 풀 길이 없다. 남은 만큼만 돌려주고 마친다
+            // 카드는 이미 환불됐다. 여기서 멈추면 돈이 다 돌아간 주문이 PAID 로 남아 풀 길이 없다. 남은 만큼만 돌려주고 마친다
             alloc = new RefundAllocation(Math.min(pointLeft, alloc.fromPoint()),
                     Math.min(walletLeft, alloc.fromWallet()), alloc.fromCard());
         }
@@ -208,6 +209,11 @@ class CancelTx {
             stockDeductionService.restore(canceledLine.getProductId(), canceledLine.getQuantity());
         }
 
+        boolean forceCanceled = paymentService.hasForceCancel(orderNo);
+        if (!fully && canceledLine == null && !forceCanceled) {
+            // 같은 잔액으로 계획한 부분 취소 둘이 합쳐 남은 돈을 모두 돌려줬을 수 있다. 계획이 아니라 지금 잔액으로 본다
+            fully = closure.nothingLeft(orderNo);
+        }
         boolean closes = fully && order.getStatus() == OrderStatus.PAID;
         if (closes) {
             // 전액 취소: 차감했던 재고를 복원하고 주문을 CANCELED로 전이한다. 앞서 줄 단위로 취소해 이미
@@ -223,7 +229,7 @@ class CancelTx {
 
         // 강제 취소가 낀 주문은 지금 잔액으로 한 번 더 판정한다(ADR-097). 고객 취소만 있으면 위 판정 그대로다
         boolean closedByBalance = false;
-        if (paymentService.hasForceCancel(orderNo)) {
+        if (forceCanceled) {
             if (closes) {
                 closure.reverseRemainingEarn(order);
             } else {
