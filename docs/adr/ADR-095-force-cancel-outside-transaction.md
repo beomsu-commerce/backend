@@ -106,7 +106,7 @@ stateDiagram-v2
 - 504는 「취소가 됐을 수 있음」. 운영자는 다시 승인하지 않고 목록에서 결과를 확인
 - 어댑터는 「이미 취소됨」을 성공으로 돌려주므로 `PgCancelResult`에 구분을 둠. PG 잔액이 0이라는 뜻이므로 고객 취소는 **취소 금액이 장부 잔액 전부일 때만** 성공으로 반영
   - 판정 순서: 진행 중인 강제 취소가 있으면 반영하지 않고 `CANCEL_IN_PROGRESS` → 장부가 이미 `CANCELED`면 `PAYMENT_ALREADY_SETTLED` → 금액이 장부 잔액과 다르면 `CANCEL_STATE_MISMATCH`
-  - `PAYMENT_ALREADY_SETTLED`는 강제 취소가 먼저 끝난 뒤 취소를 요청한 경우와 같은 답. 고객 취소는 409이고 성공으로 답하지 않음
+  - `PAYMENT_ALREADY_SETTLED`는 보상 태스크가 이미 전액 취소된 결제를 만났을 때와 같은 답. 고객 취소는 409이고 성공으로 답하지 않음. 강제 취소가 끝난 뒤 새로 요청한 고객 취소는 PG에 보내기 전에 주문 쪽 금액 검사에서 거절(카드만 쓴 주문은 `CANCEL_AMOUNT_EXCEEDED`)
   - PG가 새로 취소에 성공했는데(「이미 취소됨」 아님) 장부가 `CANCELED`면 `CANCEL_STATE_MISMATCH`
   - 반영 단계는 예외 대신 결과값을 돌려주고 `PaymentService`가 예외로 바꿈. 보상 실행기의 바깥 트랜잭션에 롤백 표시를 남기지 않기 위함(#572)
 - 취소를 지원하지 않는 PG는 다시 보내도 같으므로 메시지에 그렇게 적음
