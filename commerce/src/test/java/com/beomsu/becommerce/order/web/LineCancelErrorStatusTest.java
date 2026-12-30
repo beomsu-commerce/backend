@@ -16,6 +16,7 @@ class LineCancelErrorStatusTest {
 
     @ParameterizedTest
     @CsvSource({
+            "CANCEL_CIRCUIT_OPEN, 503",
             "CANCEL_IN_PROGRESS, 409",
             "CANCEL_STATE_MISMATCH, 409",
             "LINE_ALREADY_CANCELED, 409",
