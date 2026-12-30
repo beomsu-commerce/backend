@@ -1,6 +1,7 @@
 package com.beomsu.becommerce.payment.forcecancel;
 
 import com.beomsu.becommerce.payment.PaymentException;
+import com.beomsu.becommerce.payment.PaymentForceCanceledEvent;
 import com.beomsu.becommerce.payment.PaymentStatus;
 import com.beomsu.becommerce.payment.internal.Payment;
 import com.beomsu.becommerce.payment.internal.PaymentCancelTx;
@@ -10,6 +11,7 @@ import com.beomsu.becommerce.shared.Money;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,16 +37,18 @@ class ForceCancelTx {
     private final ForceCancelRequestRepository repository;
     private final PaymentRepository paymentRepository;
     private final PaymentCancelTx cancelTx;
+    private final ApplicationEventPublisher events;
     private final Duration missingGrace;
     private final Duration recheckInterval;
 
     ForceCancelTx(ForceCancelRequestRepository repository, PaymentRepository paymentRepository,
-                  PaymentCancelTx cancelTx,
+                  PaymentCancelTx cancelTx, ApplicationEventPublisher events,
                   @Value("${app.force-cancel.missing-grace:30m}") Duration missingGrace,
                   @Value("${app.force-cancel.recheck-interval:1m}") Duration recheckInterval) {
         this.repository = repository;
         this.paymentRepository = paymentRepository;
         this.cancelTx = cancelTx;
+        this.events = events;
         this.missingGrace = missingGrace.compareTo(MIN_MISSING_GRACE) < 0 ? MIN_MISSING_GRACE : missingGrace;
         this.recheckInterval = recheckInterval;
     }
@@ -218,6 +222,9 @@ class ForceCancelTx {
         req.markExecuted(transactionKey);
         cancelTx.applyForce(payment, Money.krw(req.getCancelAmount()),
                 req.getReason() == null ? "강제취소" : req.getReason(), transactionKey, canceledAt);
+        // 바로 끝난 경우 · 복구 조회 · 수동 확정이 모두 여기를 지난다. 늦게 온 중복 성공은 오지 않는다
+        events.publishEvent(new PaymentForceCanceledEvent(
+                req.getId(), payment.getOrderNo(), payment.getId(), req.getCancelAmount()));
     }
 
     private static boolean canApply(Payment payment, long amount) {
