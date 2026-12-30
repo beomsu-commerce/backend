@@ -1,8 +1,14 @@
 package com.beomsu.becommerce.order.compensation;
 
+import com.beomsu.becommerce.payment.PaymentException;
+import com.beomsu.becommerce.payment.PaymentService;
+import com.beomsu.becommerce.shared.Money;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -62,18 +68,22 @@ class CompensationAdminServiceTest {
     }
 
     @Test
-    @DisplayName("retry 성공: reopen(PENDING·retryCount 0) 저장 후 attempt가 예외 없이 끝나면 true")
+    @DisplayName("retry 성공: reopen(PENDING·retryCount 0) 저장 후 attempt가 태스크를 DONE 으로 만들면 true")
     void retrySucceeds() {
         CompensationTask t = failedTask();
         when(repository.findById(7L)).thenReturn(Optional.of(t));
-        // executor.attempt는 예외 없이 반환(= 성공)
+        doAnswer(invocation -> {
+            // 재무장이 저장된 상태(PENDING·retryCount 0)에서 시도한다.
+            assertThat(t.getStatus()).isEqualTo(CompensationStatus.PENDING);
+            assertThat(t.getRetryCount()).isZero();
+            t.markDone();
+            return null;
+        }).when(executor).attempt(7L);
 
         boolean ok = service.retry(7L);
 
         assertThat(ok).isTrue();
-        // 재무장이 저장됐고(PENDING·retryCount 0), 즉시 시도가 호출됐다.
-        assertThat(t.getStatus()).isEqualTo(CompensationStatus.PENDING);
-        assertThat(t.getRetryCount()).isEqualTo(0);
+        // 재무장이 저장됐고, 즉시 시도가 호출됐다.
         verify(repository).saveAndFlush(t);
         verify(executor).attempt(7L);
         verify(executor, never()).recordFailure(anyLong(), anyString());
@@ -92,6 +102,39 @@ class CompensationAdminServiceTest {
         verify(repository).saveAndFlush(t);
         verify(executor).attempt(7L);
         verify(executor).recordFailure(eq(7L), anyString());
+    }
+
+    /** 실제 실행기를 붙인다. 실행기가 안에서 처리하는 실패는 예외로 올라오지 않는다. */
+    private boolean retryWithRealExecutor(CompensationTask task, PaymentException failure) {
+        PaymentService paymentService = mock(PaymentService.class);
+        if (failure != null) {
+            doThrow(failure).when(paymentService).cancelByOrderNo(anyString(), any(Money.class), anyString());
+        }
+        when(repository.findById(7L)).thenReturn(Optional.of(task));
+        CompensationExecutor real = new CompensationExecutor(repository, paymentService, new SimpleMeterRegistry());
+        return new CompensationAdminService(repository, real).retry(7L);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"CANCEL_CIRCUIT_OPEN", "CANCEL_CONNECT_FAILED", "CANCEL_OUTCOME_UNKNOWN",
+            "CANCEL_NOT_RETRYABLE", "PAYMENT_UNRESOLVED", "PAYMENT_NOT_FOUND"})
+    @DisplayName("retry: 실행기가 예외 없이 처리해도 환불이 끝나지 않았으면 false")
+    void retryNotDoneIsFalse(String code) {
+        CompensationTask t = failedTask();
+
+        boolean ok = retryWithRealExecutor(t, new PaymentException(code, code));
+
+        assertThat(ok).isFalse();
+        assertThat(t.getStatus()).isNotEqualTo(CompensationStatus.DONE);
+    }
+
+    @Test
+    @DisplayName("retry: 실제 실행기가 취소에 성공하면 true")
+    void retryDoneIsTrue() {
+        CompensationTask t = failedTask();
+
+        assertThat(retryWithRealExecutor(t, null)).isTrue();
+        assertThat(t.getStatus()).isEqualTo(CompensationStatus.DONE);
     }
 
     @Test

@@ -29,8 +29,9 @@ public class CompensationAdminService {
     }
 
     /**
-     * 태스크를 재무장한 뒤 즉시 1회 시도한다. 성공(DONE)하면 true, 다시 실패(예외)하면 실패를
-     * 기록하고 false.
+     * 태스크를 재무장한 뒤 즉시 1회 시도한다. 시도 뒤 태스크가 DONE 일 때만 true 다. 실행기는 서킷 거절·
+     * 연결 실패·결과 모름·결제 미확정 등을 예외 없이 처리하므로, 예외가 없다는 것만으로는 환불이 끝났다고
+     * 볼 수 없다. 예외가 올라오면 실패를 기록하고 false.
      *
      * <p>일부러 {@code @Transactional}을 붙이지 않는다 — {@link CompensationService#processPending()}과
      * 같은 결. reopen 저장·시도·실패기록을 executor의 per-task 트랜잭션에 위임해, 한 건의 실패
@@ -46,11 +47,14 @@ public class CompensationAdminService {
         repository.saveAndFlush(task);
         try {
             executor.attempt(id);
-            return true;
         } catch (Exception e) {
             // 시도 tx는 롤백됐다(task는 PENDING 유지) → 별도 tx로 실패를 기록한다.
             executor.recordFailure(id, e.getMessage());
             return false;
         }
+        // try 밖에서 다시 읽는다. 조회 실패가 이미 끝난 태스크를 실패로 기록하면 안 된다.
+        return repository.findById(id)
+                .map(t -> t.getStatus() == CompensationStatus.DONE)
+                .orElse(false);
     }
 }
