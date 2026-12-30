@@ -52,6 +52,17 @@ groups:
           summary: "미확정 결제 장기 방치 (> 10분)"
           description: "가장 오래된 UNKNOWN 결제가 10분 넘게 미확정 상태입니다. 복구 배치/망취소 동작을 확인하세요."
 
+      # 3-1) 강제 취소가 끝나지 않은 채 1시간을 넘김(ADR-095). 조회로 확정하지 못한 건은 사람이 PG 화면을 보고 닫는다.
+      - alert: ForceCancelUnresolved
+        expr: force_cancel_unresolved_oldest_age_seconds > 3600
+        for: 1m
+        labels:
+          severity: critical
+          domain: payment
+        annotations:
+          summary: "강제 취소 결과 미확정 (> 1시간)"
+          description: "가장 오래된 EXECUTING · OUTCOME_UNKNOWN 강제 취소가 1시간을 넘었습니다. 복구 배치를 확인하고, PG 화면을 보고 수동 확정하세요."
+
       # 4) 멱등키 데드락 재시도 폭증 — 분당 10회 초과.
       - alert: DeadlockRetrySpike
         expr: rate(idempotency_deadlock_retry_total[5m]) * 60 > 10
