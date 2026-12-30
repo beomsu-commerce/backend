@@ -236,8 +236,12 @@ tasks.register('integrationTest', Test) {
     // 다시 쓰일 일이 없는 컨텍스트를 기본 상한(32)까지 쥐고 있으면 클래스가 늘 때 기본 힙 512MB 를 넘는다
     // (#405 에서 컨텍스트 21개째에 Argon2 해시 할당 자리에서 OutOfMemoryError). 오래된 것부터 닫게 상한을 낮춘다.
     systemProperty 'spring.test.context.cache.maxSize', '4'
-    // 상한 4로도 힙이 컨텍스트 수만큼 늘어난다. 2026-12-03 컨텍스트 34개는 통과하고 35번째에서 OutOfMemoryError(#541).
-    // 닫힌 컨텍스트를 붙잡는 곳은 아직 못 찾았다. 그동안 상한을 1GB로 두고, 다시 넘치면 덤프를 남겨 원인을 본다.
+    // 상한 4로도 힙이 컨텍스트 수만큼 늘었다(2026-12-03, 34개는 통과하고 35번째에서 OutOfMemoryError, #541).
+    // 힙 덤프에서 닫힌 컨텍스트의 빈 팩토리가 Metrics.globalRegistry(JVM 전역 static)를 거쳐 잡혀 있었다:
+    // 컨텍스트마다 SimpleMeterRegistry 가 전역에 더해지고, 그 게이지가 리포지토리를 강하게 참조한다.
+    // 테스트 JVM 에서는 전역 레지스트리에 더하지 않는다. 앱 코드는 주입받은 MeterRegistry 만 쓴다.
+    systemProperty 'management.metrics.use-global-registry', 'false'
+    // 상한 1GB 는 그대로 두고, 다시 넘치면 덤프를 남겨 원인을 본다.
     maxHeapSize = '1g'
     jvmArgs '-XX:+HeapDumpOnOutOfMemoryError', "-XX:HeapDumpPath=${layout.buildDirectory.get().asFile}/heapdump"
     // psd.fetch-max-wait-ms: 지급 지시 준비 신호가 fetch.max.wait 때문에 늦는지 확인할 때 낮춰 돌린다(#559)
