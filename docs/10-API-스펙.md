@@ -38,13 +38,14 @@
 | 409 | `PAYMENT_RESULT_PENDING` | 앞선 결제의 결과를 아직 모름. 잠시 후 재시도. 여기서 새 승인을 내보내면 이중결제 |
 | 409 | `STOCK_CONCURRENCY` / `WALLET_CONCURRENCY` | 재고·잔액 경합(조건부 UPDATE 실패). 재시도 안내 |
 | 409 | `DUPLICATE_REQUEST` | 같은 요청이 동시에 들어와 유니크 제약에 부딪힘(예: 찜 동시 추가). 결과는 이미 의도한 대로이므로 다시 조회 |
-| 409 | `CANCEL_IN_PROGRESS` | 같은 주문의 다른 줄 취소(진행 표식 임대 5분)나 같은 결제의 강제 취소가 진행 중. 잠시 후 주문을 다시 조회 |
+| 409 | `CANCEL_IN_PROGRESS` | 같은 주문의 다른 줄 취소(진행 표식 임대 5분)나 같은 결제의 강제 취소가 진행 중이거나, 같은 결제의 다른 고객 취소가 먼저 끝남. 잠시 후 주문을 다시 조회 |
 | 409 | `CANCEL_STATE_MISMATCH` | 취소를 계획한 뒤 결제 잔액이나 환불액이 바뀜. PG에 남은 금액이나 "이미 취소됨" 응답이 장부와 다른 경우 포함. 주문을 다시 조회하고 판단 |
+| 409 | `PREVIOUS_CANCEL_UNRESOLVED` | 결과를 모르는 앞 취소의 응답이 돌아와 이번 취소는 반영하지 않음. 카드 환불분이 앞 취소와 같아지는 총액으로 다시 요청(ADR-096) |
 | 409 | `PAYMENT_ALREADY_SETTLED` | 이미 전액 취소된 결제의 취소 |
 | 409 | `CANCEL_NOT_RETRYABLE` | PG가 취소를 거절하기로 확정. 다시 보내도 결과가 같음 |
 | 503 | `CANCEL_CIRCUIT_OPEN` | PG 취소 서킷이 열려 보내지 않음. 잠시 후 다시 요청 |
 | 503 | `CANCEL_CONNECT_FAILED` | PG에 요청을 보내지 못함(연결 실패, 경로 없음, 취소 미지원) |
-| 504 | `CANCEL_OUTCOME_UNKNOWN` | PG가 처리했는지 모름(타임아웃, 5xx, 모르는 오류 코드). 취소됐을 수 있음 |
+| 504 | `CANCEL_OUTCOME_UNKNOWN` | PG가 처리했는지 모름(타임아웃, 5xx, 모르는 오류 코드, 취소 금액이 없는 응답). 취소됐을 수 있음 |
 | 409 | `LINE_ALREADY_CANCELED` | 이미 취소된 줄 |
 | 409 | `COUPON_REFUND_NEGATIVE` | 할인 회수 정책에서 이 줄을 취소하면 환불이 음수. 전액 취소로만 끝낼 수 있음 |
 | 404 | `COUPON_NOT_FOUND` | 쿠폰 코드 없음 |
@@ -105,6 +106,7 @@
 
 - 환불 순서는 포인트 → 월렛 → 카드(ADR-087).
 - 쿠폰 주문은 금액 단위 부분 취소를 받지 않는다(`LINE_CANCEL_ONLY`). 전액 취소는 받는다.
+- 카드 몫은 PG가 실제로 취소한 금액이 요청과 같을 때만 반영한다. 거절된 요청은 포인트와 월렛도 돌려주지 않는다(ADR-096).
 
 ### `POST /api/v1/orders/{orderNo}/items/{orderItemId}/cancel`: 줄 취소
 
@@ -254,16 +256,18 @@
 - payment_cancels 기록 + balance 차감 + 역분개 + outbox 이벤트
 - 고객 취소의 PG 타임아웃은 `CANCEL_OUTCOME_UNKNOWN`(504). 장부는 바꾸지 않고 복구 배치도 고객 취소는 다루지 않는다(ADR-095)
 - PG의 "이미 취소됨"은 요청 금액이 장부 잔액과 같을 때만 반영한다. 장부가 이미 전액 취소면 `PAYMENT_ALREADY_SETTLED`(409)이고 성공으로 답하지 않는다
+- PG 응답의 취소 금액(`lastTransactionKey`와 거래키가 같은 `cancels[]` 항목)이 요청과 같을 때만 반영한다(ADR-096). 금액이 없으면 504, 다르면 409 `PREVIOUS_CANCEL_UNRESOLVED`이고 메시지에 앞 취소의 카드 금액이 있다
 
 | 에러 | code |
 |---|---|
 | 409 | `CANCEL_AMOUNT_EXCEEDED`: 취소 가능 잔액 초과 |
 | 409 | `INVALID_STATE_TRANSITION`: DONE/PARTIAL_CANCELED 외 상태에서 취소 시도 |
-| 409 | `CANCEL_IN_PROGRESS`: 같은 결제의 강제 취소가 진행 중 |
+| 409 | `CANCEL_IN_PROGRESS`: 같은 결제의 강제 취소가 진행 중이거나 다른 고객 취소가 먼저 끝남 |
+| 409 | `PREVIOUS_CANCEL_UNRESOLVED`: 결과를 모르는 앞 취소의 응답이 재생됨. 메시지의 카드 환불분에 먼저 환불되는 포인트와 월렛 잔액을 더한 총액으로 다시 요청 |
 | 409 | `PAYMENT_ALREADY_SETTLED`: 이미 전액 취소된 결제(PG에 보내는 동안 강제 취소가 끝난 경우 포함) |
 | 409 | `CANCEL_NOT_RETRYABLE` / `CANCEL_STATE_MISMATCH`: PG의 확정 거절 / 장부와 PG 불일치 |
 | 503 | `CANCEL_CIRCUIT_OPEN` / `CANCEL_CONNECT_FAILED`: PG에 보내지 않음. 잠시 후 다시 요청 |
-| 504 | `CANCEL_OUTCOME_UNKNOWN`: PG 처리 여부를 모름 |
+| 504 | `CANCEL_OUTCOME_UNKNOWN`: PG 처리 여부나 취소 금액을 모름 |
 
 ---
 
@@ -296,7 +300,7 @@
 |---|---|---|
 | GET | `/admin/payments` | 복합 검색(orderNo, paymentKey, 기간, 상태, 금액, 커서 페이지네이션) |
 | GET | `/admin/payments/{id}/timeline` | 결제 타임라인(history + 웹훅 + 대사 결과 통합) |
-| POST | `/admin/payments/{id}/force-cancel` | 강제 취소 요청 `{"cancelAmount": 5000, "reason": "..."}`. 승인 대기(`REQUESTED`)로만 저장하고 PG를 부르지 않음 |
+| POST | `/admin/payments/{id}/force-cancel` | 강제 취소 요청 `{"cancelAmount": 5000, "reason": "..."}`. 승인 대기(`REQUESTED`)로만 저장하고 PG를 부르지 않음. `reason`은 300자까지이고 넘으면 400 `INVALID_CANCEL_REASON` |
 | GET | `/admin/force-cancels?status=REQUESTED` | 강제 취소 요청 목록. `status`를 생략하면 `REQUESTED`. 값은 아래 상태 표 |
 | POST | `/admin/force-cancels/{requestId}/approve` | 승인을 커밋한 뒤 트랜잭션 밖에서 PG 취소 실행. 결과별 상태는 아래 표 |
 | POST | `/admin/force-cancels/{requestId}/resolve` | 조회로 확정하지 못한 요청의 수동 확정. 아래 절 |
@@ -332,7 +336,7 @@
 | 503 | `CANCEL_CIRCUIT_OPEN`, `CANCEL_CONNECT_FAILED` | `REQUESTED` |
 | 409 | `CANCEL_STATE_MISMATCH` | `REQUESTED` |
 | 409 | `CANCEL_NOT_RETRYABLE` | `FAILED` |
-| 504 | `CANCEL_OUTCOME_UNKNOWN` | `OUTCOME_UNKNOWN`. 결과 커밋이 실패하면 `EXECUTING` |
+| 504 | `CANCEL_OUTCOME_UNKNOWN` | `OUTCOME_UNKNOWN`. 결과 커밋이 실패하면 `EXECUTING`. PG 응답의 취소 금액이 요청과 다르거나 없는 경우 포함(ADR-096) |
 | 409 | `PAYMENT_UNRESOLVED`, `PAYMENT_ALREADY_SETTLED`, `CANCEL_IN_PROGRESS` | 승인 전 거절. `REQUESTED` |
 | 409 | `INVALID_STATE_TRANSITION` | 이미 처리 중이거나 끝난 요청 |
 | 403 | `MAKER_CHECKER_VIOLATION` | 요청자 본인 승인 |

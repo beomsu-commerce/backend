@@ -41,7 +41,7 @@ class ResilientPgClientTest {
 
         @Override
         public PgCancelResult cancel(PgCancelCommand c) {
-            return new PgCancelResult("tx");
+            return new PgCancelResult("tx", c.cancelAmount());
         }
 
         @Override
@@ -196,7 +196,7 @@ class ResilientPgClientTest {
 
             @Override
             public PgCancelResult cancel(PgCancelCommand c) {
-                return new PgCancelResult("tx");
+                return new PgCancelResult("tx", c.cancelAmount());
             }
 
             @Override
@@ -234,7 +234,7 @@ class ResilientPgClientTest {
 
             @Override
             public PgCancelResult cancel(PgCancelCommand c) {
-                return new PgCancelResult("tx");
+                return new PgCancelResult("tx", c.cancelAmount());
             }
 
             @Override

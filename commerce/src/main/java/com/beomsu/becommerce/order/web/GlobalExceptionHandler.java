@@ -74,7 +74,9 @@ public class GlobalExceptionHandler {
                  "CANCEL_IN_PROGRESS", "CANCEL_STATE_MISMATCH", "LINE_ALREADY_CANCELED",
                  "COUPON_REFUND_NEGATIVE",
                  // 취소(ADR-095): 다시 보내도 같거나(불가), 결제 결과가 확정된 뒤에 다시 볼 일
-                 "CANCEL_NOT_RETRYABLE", "PAYMENT_UNRESOLVED" -> HttpStatus.CONFLICT; // 409
+                 "CANCEL_NOT_RETRYABLE", "PAYMENT_UNRESOLVED",
+                 // 결과를 모르는 앞 취소의 응답이 돌아왔다(ADR-096). 앞 취소를 마무리해야 풀린다
+                 "PREVIOUS_CANCEL_UNRESOLVED" -> HttpStatus.CONFLICT; // 409
             case "IDEMPOTENCY_KEY_REUSED" -> HttpStatus.UNPROCESSABLE_ENTITY;                // 422
             // 대기열 게이트: 요청 자체는 유효하나 지금은 받아줄 수 없다(줄 서면 됨) → 403(권한 문제)이
             // 아니라 429가 의미에 맞다. 클라이언트는 enter → status 폴링 후 재시도하면 된다.

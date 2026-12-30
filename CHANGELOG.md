@@ -7,6 +7,27 @@
 > 이 파일은 2026-09-20에 만들었다. 그 이전 릴리스는 GitHub Releases에만 있고 여기로 옮기지 않았다
 > (커밋 로그와 ADR이 그 시기의 기록이다). 여기서부터는 릴리스마다 아래에 한 절씩 더한다.
 
+## Unreleased — 고객 취소가 PG의 취소 금액을 확인한 뒤 성공으로 답한다 (#590)
+
+### 변경
+
+- PG 응답의 취소 금액이 요청과 다르면 반영하지 않고 409 `PREVIOUS_CANCEL_UNRESOLVED`. 금액이 없으면 504 `CANCEL_OUTCOME_UNKNOWN`
+- 다른 호출이 같은 순번을 먼저 반영했으면 성공 대신 409 `CANCEL_IN_PROGRESS`
+- 강제 취소는 금액이 다르거나 없는 응답을 `OUTCOME_UNKNOWN`으로 남기고 조회로 확정한다
+- 보상 태스크는 `PREVIOUS_CANCEL_UNRESOLVED`를 받으면 `FAILED`로 넘긴다
+- 토스 취소 거래키를 `cancels[]`의 끝 항목 대신 `lastTransactionKey`로 고른다
+
+### 왜
+
+[ADR-096](docs/adr/ADR-096-customer-cancel-amount-check.md)
+
+## Unreleased — 강제 취소 사유 길이 검사와 업로드 폴더 기본값
+
+### 변경
+
+- 강제 취소 요청의 `reason`이 300자를 넘으면 저장하기 전에 400 `INVALID_CANCEL_REASON`으로 거절한다. 문자 수로 세고 이모지는 1자다
+- 상품 이미지 폴더의 기본값이 `personalization/data/hm/images`에서 저장소 루트의 `uploads/`로 바뀌었다(`compose.yaml`, `bootRun`). jar는 실행한 폴더의 `uploads/`를 쓰므로 저장소 루트에서 실행할 때 같은 폴더다. `UPLOADS_DIR`, `APP_UPLOADS_DIR`로 다른 폴더를 주는 방법은 그대로다. 예전 기본 폴더에 이미지를 두었다면 이 변수로 지정한다
+
 ## Unreleased — 강제 취소가 PG 호출을 트랜잭션 밖에서 한다 (#578)
 
 ### 변경

@@ -17,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -385,6 +386,24 @@ abstract class ForceCancelScenarios {
     }
 
     @Test
+    @DisplayName("요청 2가 진행 중일 때 요청 1의 반영하지 못하는 늦은 성공이 와도 요청 2의 진행 표시는 남는다")
+    void lateSuccessThatCannotBeAppliedKeepsNewerMarker() {
+        Order order = paidOrder();
+        long first = request(order, 4_000);
+        var execution = tx.start(first, "checker");
+        tx.recordFailed(first, execution.executionNo(), "거절");
+        long second = request(order, 3_000);
+        tx.start(second, "checker");
+        jdbc.update("update payments set balance_amount = 1000 where order_no = ?", order.orderNo());
+
+        assertThat(tx.applySuccess(first, "late-tx", clock.instant()).applied())
+                .isEqualTo(ForceCancelTx.Applied.CANNOT_APPLY);
+
+        assertThat(statusOf(first)).isEqualTo("OUTCOME_UNKNOWN");
+        assertThat(marker(order)).isEqualTo(second);
+    }
+
+    @Test
     @DisplayName("PG 는 성공했는데 장부 잔액이 모자라면 OUTCOME_UNKNOWN 으로 남기고 반영하지 않는다")
     void successThatCannotBeApplied() {
         Order order = paidOrder();
@@ -418,6 +437,19 @@ abstract class ForceCancelScenarios {
     }
 
     // ---- 고객 취소와의 겹침 ----
+
+    @Test
+    @DisplayName("남은 잔액보다 큰 고객 취소는 CANCEL_AMOUNT_EXCEEDED 이고 PG 로 보내지 않는다")
+    void customerCancelOverBalanceIsNotSent() {
+        Order order = paidOrder();
+        paymentService.cancelByOrderNo(order.orderNo(), Money.krw(4_000), "고객");
+
+        assertCode(() -> paymentService.cancelByOrderNo(order.orderNo(), Money.krw(6_001), "고객"),
+                "CANCEL_AMOUNT_EXCEEDED");
+
+        assertThat(pg().cancelCalls()).hasSize(1);
+        assertRefunded(order, 4_000);
+    }
 
     @Test
     @DisplayName("고객 부분 취소가 PG 에서만 끝난 상태의 강제 취소는 409 이고 PG 합계는 고객 취소 1번")
@@ -580,6 +612,115 @@ abstract class ForceCancelScenarios {
         assertThat(task(taskId)).containsExactly("FAILED", "5", "OUTCOME_UNKNOWN");
     }
 
+    // ---- 겹친 고객 취소 · PG 금액 대조(ADR-096) ----
+
+    @ParameterizedTest(name = "먼저 PG 로 간 취소 {0}원, 그 사이 끝난 취소 {1}원")
+    @CsvSource({"3000, 4000", "4000, 3000", "3000, 3000"})
+    @DisplayName("겹친 고객 부분 취소는 먼저 끝난 쪽만 성공하고 PG 와 장부가 같다")
+    void overlappingCustomerCancels(long slow, long fast) {
+        Order order = paidOrder();
+        pg().beforeNextCancel(() -> inOtherThread(() -> customerCancel(order, fast)));
+
+        // 진 쪽은 순번이 이미 반영돼 있어 금액과 상관없이 CANCEL_IN_PROGRESS 다
+        assertCode(() -> customerCancel(order, slow), "CANCEL_IN_PROGRESS");
+
+        assertRefunded(order, fast);
+        assertThat(events.of(order.orderNo())).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("응답을 잃은 뒤 다른 금액은 거절하고, 앞 금액을 다시 보내면 앞 금액만 한 번 반영한다")
+    void differentAmountAfterLostResponse() {
+        Order order = paidOrder();
+        pg().failNextCancel(LedgerPgStub.Fault.LOSE_RESPONSE);
+        assertCode(() -> customerCancel(order, 3_000), "CANCEL_OUTCOME_UNKNOWN");
+
+        assertThatThrownBy(() -> customerCancel(order, 4_000))
+                .isInstanceOfSatisfying(PaymentException.class, e -> {
+                    assertThat(e.code()).isEqualTo("PREVIOUS_CANCEL_UNRESOLVED");
+                    assertThat(e.getMessage()).contains("3000원");
+                });
+        assertThat(balanceOf(order)).isEqualTo(APPROVED);
+
+        customerCancel(order, 3_000);
+
+        assertRefunded(order, 3_000);
+        assertThat(events.of(order.orderNo())).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("PG 에 닿지 않은 취소 뒤의 다른 금액은 통과한다")
+    void differentAmountAfterNotSent() {
+        Order order = paidOrder();
+        pg().failNextCancel(LedgerPgStub.Fault.BEFORE_SEND);
+        assertCode(() -> customerCancel(order, 3_000), "CANCEL_CONNECT_FAILED");
+
+        customerCancel(order, 4_000);
+
+        assertRefunded(order, 4_000);
+    }
+
+    @Test
+    @DisplayName("PG 응답에 금액이 없으면 CANCEL_OUTCOME_UNKNOWN 이고 장부는 그대로")
+    void responseWithoutAmount() {
+        Order order = paidOrder();
+        pg().failNextCancel(LedgerPgStub.Fault.NO_AMOUNT);
+
+        assertCode(() -> customerCancel(order, 3_000), "CANCEL_OUTCOME_UNKNOWN");
+
+        assertThat(balanceOf(order)).isEqualTo(APPROVED);
+        assertThat(events.of(order.orderNo())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("보상 태스크가 다른 금액의 응답을 받으면 FAILED, 결과 모름이고 다시 보내지 않는다")
+    void compensationReceivesPreviousAmount() {
+        Order order = paidOrder();
+        pg().failNextCancel(LedgerPgStub.Fault.LOSE_RESPONSE);
+        assertCode(() -> customerCancel(order, 3_000), "CANCEL_OUTCOME_UNKNOWN");
+        long taskId = task(order, APPROVED);
+
+        compensationExecutor.attempt(taskId);
+        compensationExecutor.attempt(taskId);
+
+        assertThat(task(taskId)).containsExactly("FAILED", "5", "OUTCOME_UNKNOWN");
+        assertThat(pg().cancelCalls()).hasSize(2);
+        assertThat(balanceOf(order)).isEqualTo(APPROVED);
+    }
+
+    @Test
+    @DisplayName("강제 취소가 다른 금액의 응답을 받으면 OUTCOME_UNKNOWN 이고 장부에 반영하지 않는다")
+    void forceCancelReceivesDifferentAmount() {
+        Order order = paidOrder();
+        long id = request(order, 4_000);
+        // 같은 멱등키의 다른 금액이 PG 에 먼저 닿는다
+        pg().beforeNextCancel(() -> pg().cancel(
+                PgCancelCommand.forceCancel(order.paymentKey(), 2_000, "먼저 닿은 요청", null, id)));
+
+        assertCode(() -> service.approve(id, "checker"), "CANCEL_OUTCOME_UNKNOWN");
+
+        assertThat(statusOf(id)).isEqualTo("OUTCOME_UNKNOWN");
+        assertThat(balanceOf(order)).isEqualTo(APPROVED);
+        assertThat(events.of(order.orderNo())).isEmpty();
+        assertThat(marker(order)).isEqualTo(id);
+    }
+
+    @Test
+    @DisplayName("강제 취소 응답에 금액이 없으면 OUTCOME_UNKNOWN 이고 조회로 EXECUTED")
+    void forceCancelWithoutAmountIsConfirmedByLookup() {
+        Order order = paidOrder();
+        long id = request(order, 4_000);
+        pg().failNextCancel(LedgerPgStub.Fault.NO_AMOUNT);
+
+        assertCode(() -> service.approve(id, "checker"), "CANCEL_OUTCOME_UNKNOWN");
+        assertThat(statusOf(id)).isEqualTo("OUTCOME_UNKNOWN");
+        assertThat(balanceOf(order)).isEqualTo(APPROVED);
+
+        recovery.recover();
+
+        assertExecutedOnce(order, id, 4_000);
+    }
+
     // ---- 복구 · 수동 확정 ----
 
     @ParameterizedTest
@@ -658,6 +799,36 @@ abstract class ForceCancelScenarios {
 
         service.resolve(id, "resolver", true, "확인", "screen-" + id, approvedAt.minusSeconds(60));
         assertThat(statusOf(id)).isEqualTo("EXECUTED");
+    }
+
+    @Test
+    @DisplayName("수동 확정의 취소 시각이 미래면 INVALID_RESOLUTION 이고 상태와 장부는 그대로")
+    void resolveRejectsFutureCanceledAt() {
+        Order order = paidOrder();
+        long id = request(order, 4_000);
+        tx.start(id, "checker");
+        clock.advance(AFTER_GRACE);
+
+        assertCode(() -> service.resolve(id, "resolver", true, "확인", "screen-" + id, clock.instant().plusSeconds(1)),
+                "INVALID_RESOLUTION");
+
+        assertThat(statusOf(id)).isEqualTo("EXECUTING");
+        assertThat(balanceOf(order)).isEqualTo(APPROVED);
+        assertThat(marker(order)).isEqualTo(id);
+        assertThat(events.of(order.orderNo())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("요청 사유는 300자까지 저장하고, 301자는 저장 전에 INVALID_CANCEL_REASON 으로 거절한다")
+    void requestReasonLength() {
+        Order order = paidOrder();
+
+        long id = service.request(order.paymentId(), 4_000, "가".repeat(300), "maker").id();
+        assertCode(() -> service.request(order.paymentId(), 4_000, "가".repeat(301), "maker"),
+                "INVALID_CANCEL_REASON");
+
+        assertThat(jdbc.queryForList("select id from force_cancel_requests where payment_id = ?", Long.class,
+                order.paymentId())).containsExactly(id);
     }
 
     @Test
@@ -763,6 +934,10 @@ abstract class ForceCancelScenarios {
     // ---- 도우미 ----
 
     record Order(long paymentId, String orderNo, String paymentKey) {
+    }
+
+    void customerCancel(Order order, long amount) {
+        paymentService.cancelByOrderNo(order.orderNo(), Money.krw(amount), "고객");
     }
 
     Order paidOrder() {
