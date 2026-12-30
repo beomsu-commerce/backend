@@ -80,7 +80,12 @@ public enum Invariant {
     /** 재고를 되돌리지 않고 닫은 주문의 확인이 24시간 넘게 남았다(ADR-097). 유예와 무관한 고정 기준. */
     STOCK_CHECK_OVERDUE("""
             SELECT c.order_no AS ref FROM stock_checks c WHERE c.status = 'PENDING' AND c.created_at < ?""",
-            Duration.ofHours(24));
+            Duration.ofHours(24)),
+
+    /** 카드는 환불됐고 주문 정산이 10분 넘게 남았다(ADR-098). 배치는 1분 뒤부터 잇는다. 유예와 무관한 고정 기준. */
+    CANCEL_SETTLEMENT_OVERDUE("""
+            SELECT c.order_no AS ref FROM customer_cancels c WHERE c.status = 'SETTLING' AND c.created_at < ?""",
+            Duration.ofMinutes(10));
 
     private final String sql;
     private final Duration fixedAge;

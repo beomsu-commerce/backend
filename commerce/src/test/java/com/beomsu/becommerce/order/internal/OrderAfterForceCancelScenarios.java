@@ -174,7 +174,7 @@ abstract class OrderAfterForceCancelScenarios {
 
         List<Long> amounts = Arrays.stream(parts.split(";")).map(Long::parseLong).toList();
         for (int i = 0; i < amounts.size(); i++) {
-            CancelResult result = cancelService.cancel(p.orderNo(), amounts.get(i), "변심", p.userId());
+            CancelResult result = cancelService.cancel(p.orderNo(), amounts.get(i), "변심", p.userId(), UUID.randomUUID().toString());
             assertThat(result.refundedCard()).isZero();
             assertThat(status(p)).isEqualTo(i == amounts.size() - 1 ? "CANCELED" : "PAID");
         }
@@ -405,9 +405,9 @@ abstract class OrderAfterForceCancelScenarios {
     void customerOnlyCancelIsUnchanged() {
         Paid p = paid(10_000, 0);
 
-        cancelService.cancel(p.orderNo(), 3_333, "변심", p.userId());
-        cancelService.cancel(p.orderNo(), 3_333, "변심", p.userId());
-        cancelService.cancel(p.orderNo(), 3_334, "변심", p.userId());
+        cancelService.cancel(p.orderNo(), 3_333, "변심", p.userId(), UUID.randomUUID().toString());
+        cancelService.cancel(p.orderNo(), 3_333, "변심", p.userId(), UUID.randomUUID().toString());
+        cancelService.cancel(p.orderNo(), 3_334, "변심", p.userId(), UUID.randomUUID().toString());
 
         assertThat(status(p)).isEqualTo("CANCELED");
         assertThat(reversed(p)).isEqualTo(99);
@@ -455,7 +455,7 @@ abstract class OrderAfterForceCancelScenarios {
     void overlappingPartialsThatUseUpBalanceClose() {
         Paid p = paid(8_000, 2_000);
         CancelTx.Plan large = cancelTx.plan(p.orderNo(), 9_000, p.userId());
-        cancelService.cancel(p.orderNo(), 3_000, "변심", p.userId());
+        cancelService.cancel(p.orderNo(), 3_000, "변심", p.userId(), UUID.randomUUID().toString());
         paymentService.cancelByOrderNo(p.orderNo(), Money.krw(7_000), "변심");
 
         CancelResult result = settle(p, large);
@@ -474,7 +474,7 @@ abstract class OrderAfterForceCancelScenarios {
         int pgCalls = pg().cancelCalls().size();
         CancelTx.Plan line = cancelTx.planLine(p.orderNo(), itemId(p), p.userId(),
                 LineCancelCalculator.BelowMinimumPolicy.KEEP);
-        cancelService.cancel(p.orderNo(), 2_000, "변심", p.userId());
+        cancelService.cancel(p.orderNo(), 2_000, "변심", p.userId(), UUID.randomUUID().toString());
         paymentService.cancelByOrderNo(p.orderNo(), Money.krw(8_000), "변심");
 
         CancelResult result = settle(p, line);
@@ -490,7 +490,7 @@ abstract class OrderAfterForceCancelScenarios {
     }
 
     @ParameterizedTest(name = "포인트 {0}, 카드 {1}")
-    @CsvSource({"20000, 0", "0, 20000"})
+    @CsvSource({"0, 20000"})
     @DisplayName("마지막이 아닌 줄 취소와 금액 취소가 합쳐 잔액을 모두 쓰면 주문이 닫히고 상품마다 재고가 한 번 돌아옴")
     void lineAndAmountCancelsThatUseUpBalanceClose(long point, long card) {
         long userId = user();
@@ -518,7 +518,7 @@ abstract class OrderAfterForceCancelScenarios {
         int firstBefore = stock(first);
         int secondBefore = stock(second);
         CancelTx.Plan line = cancelTx.planLine(orderNo, itemId, userId, LineCancelCalculator.BelowMinimumPolicy.KEEP);
-        cancelService.cancel(orderNo, 10_000, "변심", userId);
+        cancelService.cancel(orderNo, 10_000, "변심", userId, UUID.randomUUID().toString());
         if (card > 0) {
             paymentService.cancelByOrderNo(orderNo, Money.krw(10_000), "변심");
         }
@@ -529,6 +529,38 @@ abstract class OrderAfterForceCancelScenarios {
         assertThat(stock(first) - firstBefore).as("줄 취소한 상품의 돌아온 재고").isEqualTo(1);
         assertThat(stock(second) - secondBefore).as("나머지 상품의 돌아온 재고").isEqualTo(1);
         assertThat(checks(p)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("카드 몫 없는 줄 취소의 계획 뒤 금액 취소가 끝나면 409 이고, 남은 전액을 취소하면 닫히고 상품마다 재고가 한 번 돌아옴")
+    void cardlessLineCancelIsRejectedAfterAnotherCancel() {
+        long userId = user();
+        long first = product(3);
+        long second = product(3);
+        pointService.earn(userId, 20_000, "seed-" + UUID.randomUUID());
+        String orderNo = orders.saveAndFlush(Order.create(userId, List.of(
+                OrderItem.of(first, "A", 10_000, 1), OrderItem.of(second, "B", 10_000, 1)))).getOrderNo();
+        Order order = orders.findByOrderNo(orderNo).orElseThrow();
+        order.startPayment();
+        order.markPaid();
+        orders.saveAndFlush(order);
+        pointService.use(userId, 20_000, orderNo);
+        long itemId = jdbc.queryForObject("select i.id from order_items i join orders o on o.id = i.order_id"
+                + " where o.order_no = ? and i.product_id = ?", Long.class, orderNo, first);
+        int firstBefore = stock(first);
+        int secondBefore = stock(second);
+        CancelTx.Plan line = cancelTx.planLine(orderNo, itemId, userId, LineCancelCalculator.BelowMinimumPolicy.KEEP);
+        cancelService.cancel(orderNo, 10_000, "변심", userId, UUID.randomUUID().toString());
+
+        assertCode(() -> cancelTx.settle(orderNo, line), "CANCEL_STATE_MISMATCH");
+
+        assertThat(pointService.refundableAmount(orderNo)).isEqualTo(10_000);
+        assertThat(stock(first) - firstBefore).isZero();
+        cancelService.cancel(orderNo, 10_000, "변심", userId, UUID.randomUUID().toString());
+        assertThat(jdbc.queryForObject("select status from orders where order_no = ?", String.class, orderNo))
+                .isEqualTo("CANCELED");
+        assertThat(stock(first) - firstBefore).isEqualTo(1);
+        assertThat(stock(second) - secondBefore).isEqualTo(1);
     }
 
     @Test
@@ -550,7 +582,7 @@ abstract class OrderAfterForceCancelScenarios {
         assertThat(status(p)).isEqualTo("PAID");
         assertThat(checks(p)).isEmpty();
 
-        cancelService.cancel(orderNo, 6_000, "변심", userId);
+        cancelService.cancel(orderNo, 6_000, "변심", userId, UUID.randomUUID().toString());
 
         assertThat(walletService.balance(userId)).isEqualTo(6_000);
         assertThat(status(p)).isEqualTo("CANCELED");
@@ -564,7 +596,7 @@ abstract class OrderAfterForceCancelScenarios {
         Paid p = paid(10_000, 0);
         deliver(force(p, 3_333));
 
-        cancelService.cancel(p.orderNo(), 6_667, "변심", p.userId());
+        cancelService.cancel(p.orderNo(), 6_667, "변심", p.userId(), UUID.randomUUID().toString());
 
         assertThat(status(p)).isEqualTo("CANCELED");
         assertThat(reversed(p)).isEqualTo(100);
@@ -804,7 +836,7 @@ abstract class OrderAfterForceCancelScenarios {
             return null;
         }).when(pointService).reverseEarn(anyLong(), anyLong(), anyString());
 
-        cancelService.cancel(p.orderNo(), 8_000, "변심", p.userId());
+        cancelService.cancel(p.orderNo(), 8_000, "변심", p.userId(), UUID.randomUUID().toString());
 
         assertThat(once).isTrue();
         assertThat(pg().cancelCalls()).hasSize(pgCalls + 1);
@@ -839,7 +871,7 @@ abstract class OrderAfterForceCancelScenarios {
             return null;
         }).when(pointService).reverseEarn(anyLong(), anyLong(), anyString());
 
-        cancelService.cancel(p.orderNo(), 3_000, "변심", p.userId());
+        cancelService.cancel(p.orderNo(), 3_000, "변심", p.userId(), UUID.randomUUID().toString());
 
         assertThat(pg().cancelCalls()).hasSize(pgCalls + 1);
         assertThat(reversed(p)).isEqualTo(100);

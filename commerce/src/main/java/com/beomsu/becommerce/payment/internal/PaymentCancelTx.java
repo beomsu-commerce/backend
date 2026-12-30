@@ -2,6 +2,7 @@ package com.beomsu.becommerce.payment.internal;
 
 import com.beomsu.becommerce.shared.AppClock;
 
+import com.beomsu.becommerce.payment.CustomerCancelHook;
 import com.beomsu.becommerce.payment.PaymentStatus;
 import com.beomsu.becommerce.payment.PaymentService;
 import com.beomsu.becommerce.payment.PaymentException;
@@ -106,9 +107,17 @@ public class PaymentCancelTx {
      */
     @Transactional(readOnly = true, noRollbackFor = PaymentException.class)
     public CancelTarget resolveByOrderNo(String orderNo, Money cancelAmount) {
+        return resolveByOrderNo(orderNo, cancelAmount, CustomerCancelHook.NONE);
+    }
+
+    /** 순번을 정한 <b>뒤에</b> 고객 취소의 확인을 부른다. 순서가 바뀌면 안 된다(ADR-098). */
+    @Transactional(readOnly = true, noRollbackFor = PaymentException.class)
+    public CancelTarget resolveByOrderNo(String orderNo, Money cancelAmount, CustomerCancelHook hook) {
         Payment payment = paymentRepository.findFirstByOrderNoAndStatusIn(orderNo, CANCELABLE)
                 .orElseThrow(() -> notCancelable(orderNo));
-        return target(payment, cancelAmount);
+        CancelTarget target = target(payment, cancelAmount);
+        hook.beforeSend(target.cancelSeq());
+        return target;
     }
 
     /**
@@ -201,9 +210,10 @@ public class PaymentCancelTx {
      *
      * <p>결제를 잠그고 읽는다. 강제 취소와 겹칠 때 PG 성공 뒤 낙관적 락 충돌로 기록을 잃지 않게 한다.
      */
+    /** {@code hook.applied()} 는 모든 거절 판정을 지나 반영이 정해진 뒤에만 부른다. */
     @Transactional
     public ApplyResult apply(String paymentKey, int cancelSeq, Money cancelAmount, String reason,
-                             PgCancelResult result) {
+                             PgCancelResult result, CustomerCancelHook hook) {
         Payment payment = paymentRepository.findByPaymentKey(paymentKey)
                 .orElseThrow(() -> new PaymentException("PAYMENT_NOT_FOUND",
                         "취소를 반영할 결제를 찾을 수 없습니다."));
@@ -239,6 +249,7 @@ public class PaymentCancelTx {
         payment.cancel(cancelAmount, TriggeredBy.USER, auditReason(reason, result.transactionKey()));
         // canceledAt은 <지금>이 맞다 — 취소가 방금 일어났다. 소비 쪽 시계를 쓰면 아웃박스 지연만큼 거래일이 밀린다(ADR-013)
         publishCanceled(payment, cancelAmount, AppClock.now());
+        hook.applied();
         return ApplyResult.APPLIED;
     }
 

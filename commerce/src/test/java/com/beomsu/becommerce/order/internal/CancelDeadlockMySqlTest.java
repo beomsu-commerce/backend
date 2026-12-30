@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -100,7 +101,7 @@ class CancelDeadlockMySqlTest extends StockReservationTestSupport {
         paid();
         deadlockOnReverseEarn(1);
 
-        CancelResult result = once(() -> cancelService.cancel(orderNo, 3_000, "취소", userId), CancelResult.class);
+        CancelResult result = once(() -> cancelService.cancel(orderNo, 3_000, "취소", userId, UUID.randomUUID().toString()), CancelResult.class);
 
         assertThat(result.refundedCard()).isEqualTo(3_000);
         assertCardRefunded(3_000);
@@ -115,7 +116,7 @@ class CancelDeadlockMySqlTest extends StockReservationTestSupport {
         pointService.use(userId, 2_000, orderNo);
         deadlockOnReverseEarn(2);
 
-        CancelResult result = once(() -> cancelService.cancel(orderNo, 12_000, "취소", userId), CancelResult.class);
+        CancelResult result = once(() -> cancelService.cancel(orderNo, 12_000, "취소", userId, UUID.randomUUID().toString()), CancelResult.class);
 
         assertThat(result.fullyCanceled()).isTrue();
         assertCardRefunded(10_000);
@@ -135,7 +136,7 @@ class CancelDeadlockMySqlTest extends StockReservationTestSupport {
                 + "where o.order_no = ?", Long.class, orderNo);
         deadlockOnReverseEarn(1);
 
-        once(() -> cancelService.cancelLine(orderNo, itemId, "취소", userId), CancelResult.class);
+        once(() -> cancelService.cancelLine(orderNo, itemId, "취소", userId, UUID.randomUUID().toString()), CancelResult.class);
 
         assertCardRefunded(10_000);
         assertThat(orderStatus(orderNo)).isEqualTo("CANCELED");
@@ -143,13 +144,13 @@ class CancelDeadlockMySqlTest extends StockReservationTestSupport {
     }
 
     @Test
-    @DisplayName("정산이 계속 교착이면 실패로 답하고 환불은 한 번에서 멈춘다")
+    @DisplayName("정산이 계속 교착이면 202 로 답하고 환불은 한 번에서 멈춘다")
     void keepsDeadlocking() {
         paid();
         deadlockOnReverseEarn(3);
 
-        assertThatThrownBy(() -> once(() -> cancelService.cancel(orderNo, 3_000, "취소", userId), CancelResult.class))
-                .isInstanceOf(CannotAcquireLockException.class);
+        assertThatThrownBy(() -> once(() -> cancelService.cancel(orderNo, 3_000, "취소", userId, UUID.randomUUID().toString()), CancelResult.class))
+                .isInstanceOf(CancelPendingException.class);
 
         assertCardRefunded(3_000);
     }
@@ -181,7 +182,7 @@ class CancelDeadlockMySqlTest extends StockReservationTestSupport {
         pointService.earn(userId, 10_000, "seed-" + orderNo);
         checkoutService.confirm(orderNo, paymentKey, Money.krw(8_000), 2_000, 0, userId);
         CancelTx.Plan full = cancelTx.plan(orderNo, 10_000, userId);
-        cancelService.cancel(orderNo, 2_000, "포인트만", userId);
+        cancelService.cancel(orderNo, 2_000, "포인트만", userId, UUID.randomUUID().toString());
         paymentService.cancelByOrderNo(orderNo, Money.krw(8_000), "전액");
 
         CancelResult result = cancelTx.settle(orderNo, full);
@@ -195,7 +196,7 @@ class CancelDeadlockMySqlTest extends StockReservationTestSupport {
     }
 
     @Test
-    @DisplayName("줄 취소의 정산이 교착으로 롤백된 사이 나머지 전액 취소가 끝나도 재고는 한 번만 돌아온다")
+    @DisplayName("줄 취소의 정산이 교착으로 롤백된 사이 온 취소는 앞 정산을 마치고 409 이고, 다시 요청하면 재고가 한 번씩 돌아온다")
     void fullCancelFinishesBeforeLineSettleRetries() {
         long other = product(1);
         String two = checkoutService.createOrder(userId,
@@ -204,13 +205,16 @@ class CancelDeadlockMySqlTest extends StockReservationTestSupport {
         long itemId = jdbc.queryForObject("select i.id from order_items i join orders o on o.id = i.order_id "
                 + "where o.order_no = ? and i.product_id = ?", Long.class, two, productId);
         AtomicBoolean first = new AtomicBoolean(true);
+        AtomicReference<String> rejected = new AtomicReference<>();
         doAnswer(i -> {
             if (first.compareAndSet(true, false)) {
-                // 롤백으로 주문 잠금이 풀린 뒤, 정산을 다시 하기 전에 나머지를 취소한다
+                // 롤백으로 주문 잠금이 풀린 뒤, 정산을 다시 하기 전에 나머지 취소가 온다
                 TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                     @Override
                     public void afterCompletion(int status) {
-                        CompletableFuture.runAsync(() -> cancelService.cancel(two, 10_000, "나머지", userId)).join();
+                        CompletableFuture.runAsync(() -> assertThatThrownBy(() -> cancelService.cancel(two, 10_000, "나머지",
+                                userId, UUID.randomUUID().toString()))
+                                .satisfies(e -> rejected.set(((OrderException) e).code()))).join();
                     }
                 });
                 throw DEADLOCK;
@@ -218,8 +222,11 @@ class CancelDeadlockMySqlTest extends StockReservationTestSupport {
             return i.callRealMethod();
         }).when(pointService).reverseEarn(anyLong(), anyLong(), anyString());
 
-        once(() -> cancelService.cancelLine(two, itemId, "취소", userId), CancelResult.class);
+        once(() -> cancelService.cancelLine(two, itemId, "취소", userId, UUID.randomUUID().toString()), CancelResult.class);
 
+        assertThat(rejected).hasValue("CANCEL_IN_PROGRESS");
+        assertThat(stock(productId)).as("줄 취소한 상품").isEqualTo(1);
+        cancelService.cancel(two, 10_000, "나머지", userId, UUID.randomUUID().toString());
         assertThat(orderStatus(two)).isEqualTo("CANCELED");
         assertThat(stock(productId)).as("줄 취소한 상품").isEqualTo(1);
         assertThat(stock(other)).as("나머지 상품").isEqualTo(1);

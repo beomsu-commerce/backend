@@ -157,6 +157,13 @@ public class PointService {
         clawBack(userId, Long.MAX_VALUE, orderNo, null);
     }
 
+    /** 이 주문에서 아직 회수하지 않은 적립. */
+    @Transactional(readOnly = true)
+    public long unreversedEarn(String orderNo) {
+        return Math.max(0, historyRepository.sumAmountByOrderNoAndType(orderNo, PointHistoryType.EARN)
+                - historyRepository.sumAmountByOrderNoAndType(orderNo, PointHistoryType.EARN_REVERSAL));
+    }
+
     private void clawBack(long userId, long requestedAmount, String orderNo, String sourceKey) {
         if (requestedAmount <= 0) {
             return;

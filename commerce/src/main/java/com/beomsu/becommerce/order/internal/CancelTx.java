@@ -9,8 +9,16 @@ import com.beomsu.becommerce.payment.PaymentService;
 import com.beomsu.becommerce.point.PointService;
 import com.beomsu.becommerce.wallet.WalletService;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
 /**
  * 취소 사가의 <b>트랜잭션 경계</b> — 계획(Phase 1)과 정산(Phase 3)을 각각 짧은 트랜잭션으로 담는다.
@@ -33,10 +41,11 @@ class CancelTx {
     private final StockDeductionService stockDeductionService;
     private final ApplicationEventPublisher events;
     private final OrderClosure closure;
+    private final CustomerCancelRepository customerCancels;
 
     CancelTx(OrderRepository orderRepository, PaymentService paymentService, PointService pointService,
              WalletService walletService, StockDeductionService stockDeductionService,
-             ApplicationEventPublisher events, OrderClosure closure) {
+             ApplicationEventPublisher events, OrderClosure closure, CustomerCancelRepository customerCancels) {
         this.orderRepository = orderRepository;
         this.paymentService = paymentService;
         this.pointService = pointService;
@@ -44,6 +53,7 @@ class CancelTx {
         this.stockDeductionService = stockDeductionService;
         this.events = events;
         this.closure = closure;
+        this.customerCancels = customerCancels;
     }
 
     /**
@@ -55,11 +65,42 @@ class CancelTx {
     /** 줄 취소 진행 표식의 임대 시간. 카드 취소 응답을 기다리는 시간보다 넉넉하게 둔다. */
     static final java.time.Duration LINE_CANCEL_LEASE = java.time.Duration.ofMinutes(5);
 
+    /**
+     * @param rowsSeen  계획 때 이 주문의 취소 행 수
+     * @param cancelSeq 계획 때의 다음 고객 취소 순번
+     * @param claimedAt 줄 취소가 세운 진행 표식의 시각, 금액 취소면 null
+     * @param request   요청의 식별. 서비스가 고객의 멱등키로 바꿔 넣는다
+     */
     record Plan(long userId, RefundAllocation alloc, boolean fully, Long orderItemId,
-                LineCancelCalculator.Outcome line, LineCancelCalculator.BelowMinimumPolicy policy) {
-        Plan(long userId, RefundAllocation alloc, boolean fully) {
-            this(userId, alloc, fully, null, null, null);
+                LineCancelCalculator.Outcome line, LineCancelCalculator.BelowMinimumPolicy policy,
+                long rowsSeen, int cancelSeq, Instant claimedAt, CancelRequestRef request) {
+
+        Plan forRequest(CancelRequestRef ref) {
+            return new Plan(userId, alloc, fully, orderItemId, line, policy, rowsSeen, cancelSeq, claimedAt, ref);
         }
+    }
+
+    /** 같은 키의 행({@code own}), 없으면 정산이 남은 다른 취소({@code settlingId}). */
+    record Prior(CustomerCancel own, Long settlingId) {
+    }
+
+    /** 배치가 이어서 마칠 행. */
+    record Due(long id, String orderNo) {
+    }
+
+    /** 다시 온 요청인지 본다(ADR-098). 무엇보다 먼저 주문의 소유자인지 확인한다. */
+    @Transactional(readOnly = true)
+    public Prior findPrior(String orderNo, long authenticatedUserId, String requestKey) {
+        orderRepository.findByOrderNo(orderNo)
+                .orElseThrow(() -> OrderException.orderNotFound(orderNo))
+                .verifyOwner(authenticatedUserId);
+        CustomerCancel own = customerCancels.findByOrderNoAndRequestKey(orderNo, requestKey).orElse(null);
+        return new Prior(own, own != null ? null : customerCancels.findSettlingId(orderNo).orElse(null));
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<CustomerCancel> findRecorded(String orderNo, String requestKey) {
+        return customerCancels.findByOrderNoAndRequestKey(orderNo, requestKey);
     }
 
     /**
@@ -76,10 +117,14 @@ class CancelTx {
 
         // 소유권 검증 — 남의 주문을 취소·환불받는 것(IDOR)을 막는다. 그 무엇보다 먼저.
         order.verifyOwner(authenticatedUserId);
+        // 행 수를 잔액보다 먼저 읽는다. 그 뒤에 반영된 취소는 PG에 보내기 전의 확인에서 행 수로 걸린다
+        long rowsSeen = customerCancels.countByOrderNo(orderNo);
+        rejectWhileSettling(orderNo);
 
         if (order.getStatus() != OrderStatus.PAID) {
             throw new OrderException("INVALID_STATE_TRANSITION", "결제 완료 주문만 취소할 수 있습니다.");
         }
+        int cancelSeq = paymentService.nextCustomerCancelSeq(orderNo);
 
         // 잔여 결제분 — 이미 환불된 몫을 제외한 포인트·월렛·카드 잔액.
         long paidByPoint = pointService.refundableAmount(orderNo);
@@ -99,7 +144,8 @@ class CancelTx {
             throw new OrderException("LINE_CANCEL_ONLY",
                     "쿠폰을 쓴 주문이나 일부 상품을 취소한 주문은 상품 단위로 취소해 주세요.");
         }
-        return new Plan(order.getUserId(), alloc, fully);
+        return new Plan(order.getUserId(), alloc, fully, null, null, null, rowsSeen, cancelSeq, null,
+                CancelRequestRef.ofAmount(UUID.randomUUID().toString(), cancelAmount));
     }
 
     /**
@@ -115,9 +161,12 @@ class CancelTx {
         Order order = orderRepository.findByOrderNo(orderNo)
                 .orElseThrow(() -> OrderException.orderNotFound(orderNo));
         order.verifyOwner(authenticatedUserId);
+        long rowsSeen = customerCancels.countByOrderNo(orderNo);
+        rejectWhileSettling(orderNo);
         if (order.getStatus() != OrderStatus.PAID) {
             throw new OrderException("INVALID_STATE_TRANSITION", "결제 완료 주문만 취소할 수 있습니다.");
         }
+        int cancelSeq = paymentService.nextCustomerCancelSeq(orderNo);
         LineCancelCalculator.Outcome outcome = order.previewLineCancel(orderItemId, policy);
 
         long paidByPoint = pointService.refundableAmount(orderNo);
@@ -132,22 +181,143 @@ class CancelTx {
         RefundAllocation alloc = RefundAllocator.allocate(outcome.refund(), paidByPoint, paidByWallet, paidByCard);
         // 카드 취소(Phase 2) 전에 주문 단위로 줄 취소를 하나로 줄 세운다. 표식을 세운 쪽만 카드 취소로 간다.
         // 임대가 지나 넘겨받은 경우 앞 요청의 카드 취소가 이미 나갔다면 위 잔액 대조가 먼저 멈춘다.
-        order.claimLineCancel(AppClock.now(), LINE_CANCEL_LEASE);
+        // DB 의 정밀도로 자른다. 거절할 때 내가 세운 표식인지 이 값으로 가린다
+        Instant claimedAt = AppClock.now().truncatedTo(ChronoUnit.MICROS);
+        order.claimLineCancel(claimedAt, LINE_CANCEL_LEASE);
         orderRepository.saveAndFlush(order);
-        return new Plan(order.getUserId(), alloc, outcome.lastLine(), orderItemId, outcome, policy);
+        return new Plan(order.getUserId(), alloc, outcome.lastLine(), orderItemId, outcome, policy,
+                rowsSeen, cancelSeq, claimedAt, CancelRequestRef.ofLine(UUID.randomUUID().toString(), orderItemId));
+    }
+
+    private void rejectWhileSettling(String orderNo) {
+        if (customerCancels.findSettlingId(orderNo).isPresent()) {
+            throw new CancelRejectedException("CANCEL_IN_PROGRESS",
+                    "같은 주문의 앞 취소를 마무리하는 중입니다. 잠시 뒤 주문을 다시 조회해 주세요.");
+        }
+    }
+
+    /**
+     * PG에 보내도 되는지 본다(ADR-098). 결제의 순번을 읽는 트랜잭션에 참여한다.
+     *
+     * <p>{@code cancelSeq} 는 부른 쪽이 <b>먼저</b> 읽어 정한 순번이고 여기서 다시 읽지 않는다. 그 뒤에 취소 행을 읽으므로,
+     * 행이 보이지 않았으면 순번은 앞 취소가 반영되기 전의 값이라 PG 멱등키가 같다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    public void checkBeforeSend(String orderNo, Plan plan, int cancelSeq) {
+        if (customerCancels.findIdByRequest(orderNo, plan.request().requestKey()).isPresent()) {
+            throw new CancelRejectedException("CANCEL_IN_PROGRESS", "같은 요청의 취소가 이미 반영됐습니다. 주문을 다시 조회해 주세요.");
+        }
+        rejectWhileSettling(orderNo);
+        if (customerCancels.countByOrderNo(orderNo) != plan.rowsSeen() || cancelSeq != plan.cancelSeq()) {
+            throw new CancelRejectedException("CANCEL_STATE_MISMATCH",
+                    "같은 주문의 다른 취소가 먼저 끝났습니다. 주문을 다시 조회해 주세요.");
+        }
+    }
+
+    /** 장부 반영 트랜잭션에 참여해 「정산할 취소」를 남긴다. 실패하면 PG 환불이 장부에서 빠지므로 행을 넣는 일만 한다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordApplied(String orderNo, Plan plan) {
+        customerCancels.saveAndFlush(CustomerCancel.settling(orderNo, plan));
     }
 
     /**
      * Phase 3 — 정산(짧은 tx). 카드 취소가 끝난 뒤 내부 자원을 되돌린다. 포인트·월렛 환불은 멱등이 아니다.
-     * 커밋된 정산을 다시 부르지 않는다. 교착으로 롤백된 정산은 같은 계획으로 다시 불러도 된다.
+     * 이 요청의 행이 {@code SETTLING} 일 때만 처리하고, 이미 끝났으면 저장된 결과로 답한다. 롤백된 정산은 다시 불러도 된다.
      *
      * <p>첫 읽기로 주문을 잠근다(ADR-097). 카드 환불이 끝난 뒤라 버전 충돌로 지면 되살릴 길이 없다. 기다린 뒤에는
-     * 앞 정산이 커밋한 값을 읽으므로, 겹친 취소의 이중 환불은 아래 잔액 확인이 막는다.
+     * 앞 정산이 커밋한 값을 읽으므로, 겹친 취소의 이중 환불은 아래 잔액 확인이 막는다. 잠금은 주문 행, 취소 행 순서다.
      */
     @Transactional
     public CancelResult settle(String orderNo, Plan plan) {
-        Order order = orderRepository.findByOrderNoForUpdate(orderNo)
+        Order order = lockOrder(orderNo);
+        // 카드 몫이 없으면 PG 단계가 없어 확인을 여기서 한다. 순번을 행보다 먼저 읽는다
+        boolean cardless = plan.alloc().fromCard() == 0;
+        int cancelSeq = cardless ? paymentService.nextCustomerCancelSeq(orderNo) : 0;
+        Optional<Long> recorded = customerCancels.findIdByRequest(orderNo, plan.request().requestKey());
+        if (recorded.isPresent()) {
+            return settleRow(order, recorded.get());
+        }
+        if (cardless) {
+            checkBeforeSend(orderNo, plan, cancelSeq);
+        }
+        CancelResult result = apply(order, plan);
+        // 카드 몫이 없는 취소도 행을 남긴다. 남기지 않으면 응답을 저장하기 전에 죽었을 때 같은 키가 한 번 더 환불한다
+        CustomerCancel row = CustomerCancel.settling(orderNo, plan);
+        row.settled(result);
+        customerCancels.saveAndFlush(row);
+        return result;
+    }
+
+    /** 남아 있는 행의 정산을 이어서 마친다. 배치와 다시 온 요청이 쓴다. */
+    @Transactional
+    public CancelResult resume(String orderNo, long cancelId) {
+        return settleRow(lockOrder(orderNo), cancelId);
+    }
+
+    private Order lockOrder(String orderNo) {
+        return orderRepository.findByOrderNoForUpdate(orderNo)
                 .orElseThrow(() -> OrderException.orderNotFound(orderNo));
+    }
+
+    private CancelResult settleRow(Order order, long cancelId) {
+        CustomerCancel row = customerCancels.findByIdForUpdate(cancelId)
+                .orElseThrow(() -> new IllegalStateException("취소 행이 없습니다: " + cancelId));
+        if (row.getStatus() == CustomerCancelStatus.SETTLED) {
+            return row.result();
+        }
+        if (row.getStatus() == CustomerCancelStatus.CLOSED_BY_OPERATOR) {
+            throw closedByOperator();
+        }
+        // 정산은 줄 취소 계산의 환불액만 계획과 견준다
+        LineCancelCalculator.Outcome line = row.getOrderItemId() == null ? null
+                : new LineCancelCalculator.Outcome(row.getLineRefund(), false, 0, false);
+        Plan plan = new Plan(order.getUserId(),
+                new RefundAllocation(row.getPlanPoint(), row.getPlanWallet(), row.getPlanCard()), row.isPlanFully(),
+                row.getOrderItemId(), line, row.getBelowMinimumPolicy() == null ? null
+                        : LineCancelCalculator.BelowMinimumPolicy.valueOf(row.getBelowMinimumPolicy()),
+                0, 0, null, null);
+        CancelResult result = apply(order, plan);
+        row.settled(result);
+        customerCancels.saveAndFlush(row);
+        return result;
+    }
+
+    static OrderException closedByOperator() {
+        return new OrderException("CANCEL_CLOSED_BY_OPERATOR",
+                "이 취소는 담당자가 마감했습니다. 고객센터에 문의해 주세요.");
+    }
+
+    /** 실패 횟수와 다음 시각. 정산이 롤백된 뒤 따로 적고, 아직 {@code SETTLING} 일 때만 적는다. */
+    @Transactional
+    public void noteFailure(long cancelId, String errorKind) {
+        customerCancels.findByIdForUpdate(cancelId)
+                .filter(row -> row.getStatus() == CustomerCancelStatus.SETTLING)
+                .ifPresent(row -> {
+                    row.failed(errorKind);
+                    customerCancels.saveAndFlush(row);
+                });
+    }
+
+    @Transactional(readOnly = true)
+    public List<Due> due(int limit) {
+        return customerCancels.findByStatusAndNextRetryAtLessThanEqualOrderByNextRetryAtAsc(
+                        CustomerCancelStatus.SETTLING, AppClock.now(), PageRequest.of(0, limit)).stream()
+                .map(c -> new Due(c.getId(), c.getOrderNo()))
+                .toList();
+    }
+
+    /** 거절한 줄 취소의 진행 표식을 푼다. 임대가 지나 다른 요청이 새로 세운 표식은 두고 간다. */
+    @Transactional
+    public void releaseClaim(String orderNo, Instant claimedAt) {
+        Order order = lockOrder(orderNo);
+        if (claimedAt.equals(order.getLineCancelStartedAt())) {
+            order.releaseLineCancel();
+            orderRepository.saveAndFlush(order);
+        }
+    }
+
+    private CancelResult apply(Order order, Plan plan) {
+        String orderNo = order.getOrderNo();
         RefundAllocation alloc = plan.alloc();
 
         // 정산마다 Order 버전을 올린다. 잠그지 않고 주문을 고치는 다른 경로가 옛 상태로 덮어쓰지 못한다.
@@ -158,17 +328,13 @@ class CancelTx {
         // 돌려줬으면 옛 계획대로 또 돌려주지 않는다. 환불 메서드에는 상한이 없다(#597).
         long pointLeft = pointService.refundableAmount(orderNo);
         long walletLeft = walletService.refundableAmount(orderNo);
-        if (pointLeft < alloc.fromPoint() || walletLeft < alloc.fromWallet()) {
+        boolean shortage = pointLeft < alloc.fromPoint() || walletLeft < alloc.fromWallet();
+        if (shortage) {
             if (alloc.fromCard() == 0) {
                 throw new OrderException("CANCEL_STATE_MISMATCH",
                         "같은 주문의 다른 취소가 먼저 끝났습니다. 주문을 다시 조회해 주세요.");
             }
-            // 줄 취소는 줄마다 환불액이 정해져 있다. 마지막 줄이면 남은 돈이 모두 돌아가는 것이라 줄여서 마칠 수 있다
-            if (plan.orderItemId() != null && !plan.fully()) {
-                throw new OrderException("CANCEL_STATE_MISMATCH",
-                        "같은 주문의 다른 취소와 겹쳐 취소를 마무리하지 못했습니다. 고객센터에 문의해 주세요.");
-            }
-            // 카드는 이미 환불됐다. 여기서 멈추면 돈이 다 돌아간 주문이 PAID 로 남아 풀 길이 없다. 남은 만큼만 돌려주고 마친다
+            // 카드는 이미 환불됐다. 남은 만큼만 돌려주고 마친다. 줄 취소는 아래에서 잔액이 남은 상품 금액과 맞는지 본다
             alloc = new RefundAllocation(Math.min(pointLeft, alloc.fromPoint()),
                     Math.min(walletLeft, alloc.fromWallet()), alloc.fromCard());
         }
@@ -189,6 +355,13 @@ class CancelTx {
             canceledLine = order.applyLineCancel(plan.orderItemId(), fresh);
             fully = fresh.lastLine();
             order.releaseLineCancel();
+            // 모자란 줄 취소는 마친 뒤의 잔액이 남은 상품 금액과 같을 때만 마친다. 다르면 모두 되돌리고 SETTLING 으로 둔다.
+            // 다르게 마치면 잔액이 남은 채 주문이 닫혀 고객이 돌려받을 길이 없다(ADR-098)
+            if (shortage && paymentService.cardBalance(orderNo) + pointLeft - alloc.fromPoint()
+                    + walletLeft - alloc.fromWallet() != order.remainingPaid()) {
+                throw new OrderException("CANCEL_STATE_MISMATCH",
+                        "같은 주문의 다른 취소와 겹쳐 취소를 마무리하지 못했습니다. 고객센터에 문의해 주세요.");
+            }
         }
 
         if (alloc.fromPoint() > 0) {
@@ -210,8 +383,9 @@ class CancelTx {
         }
 
         boolean forceCanceled = paymentService.hasForceCancel(orderNo);
-        if (!fully && !forceCanceled) {
-            // 겹친 취소(금액 취소끼리, 줄 취소와 금액 취소)가 합쳐 남은 돈을 모두 돌려줬을 수 있다. 계획이 아니라 지금 잔액으로 본다
+        if (!fully && !forceCanceled && order.remainingPaid() > 0) {
+            // 겹친 취소(금액 취소끼리, 줄 취소와 금액 취소)가 합쳐 남은 돈을 모두 돌려줬을 수 있다. 계획이 아니라 지금 잔액으로 본다.
+            // 남은 줄이 0원뿐이면 잔액 0 이 정상이다. 고객이 취소하지 않은 그 줄은 닫지 않는다
             fully = closure.nothingLeft(orderNo);
         }
         boolean closes = fully && order.getStatus() == OrderStatus.PAID;

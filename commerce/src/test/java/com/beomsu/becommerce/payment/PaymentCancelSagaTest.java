@@ -60,7 +60,7 @@ class PaymentCancelSagaTest {
         InOrder ordered = inOrder(cancelTx, pg);
         ordered.verify(cancelTx).resolveByOrderNo("order-9", Money.krw(5_000));
         ordered.verify(pg).cancel(new PgCancelCommand("pk-9", 5_000, "고객변심", 1));
-        ordered.verify(cancelTx).apply("pk-9", 1, Money.krw(5_000), "고객변심", new PgCancelResult("pg-tx-1", 5_000L));
+        ordered.verify(cancelTx).apply("pk-9", 1, Money.krw(5_000), "고객변심", new PgCancelResult("pg-tx-1", 5_000L), CustomerCancelHook.NONE);
     }
 
     @Test
@@ -73,7 +73,7 @@ class PaymentCancelSagaTest {
                 .isInstanceOf(PaymentException.class);
 
         verify(pg, never()).cancel(any(PgCancelCommand.class));
-        verify(cancelTx, never()).apply(anyString(), anyInt(), any(Money.class), anyString(), any());
+        verify(cancelTx, never()).apply(anyString(), anyInt(), any(Money.class), anyString(), any(), any());
     }
 
     @Test
@@ -88,6 +88,6 @@ class PaymentCancelSagaTest {
                 .isInstanceOfSatisfying(PaymentException.class,
                         e -> assertThat(e.code()).isEqualTo("CANCEL_OUTCOME_UNKNOWN"));
 
-        verify(cancelTx, never()).apply(anyString(), anyInt(), any(Money.class), anyString(), any());
+        verify(cancelTx, never()).apply(anyString(), anyInt(), any(Money.class), anyString(), any(), any());
     }
 }

@@ -13,6 +13,7 @@ import java.security.Principal;
  *
  * <p>취소도 승인과 동일하게 {@code Idempotency-Key} 헤더로 멱등 처리한다 — "따닥" 중복 취소와
  * 타임아웃 후 재시도를 안전하게 만든다. 취소 대상 주문의 소유권은 서비스가 principal의 userId로 검증한다.
+ * 멱등 기록의 요청 비교에는 주문번호와 사용자도 넣는다. 다른 주문이나 다른 사용자가 같은 키를 쓰면 422 다(ADR-098).
  */
 @RestController
 @RequestMapping("/api/v1/orders")
@@ -38,8 +39,8 @@ public class CancelController {
         // 인증된 사용자 ID — 주문 소유권 검증에 쓴다(남의 주문 취소/환불 방지).
         long userId = Long.parseLong(principal.getName());
         CancelResult result = idempotencyService.execute(
-                idempotencyKey, PATH, "POST", request, CancelResult.class,
-                () -> cancelService.cancel(orderNo, request.cancelAmount(), request.reason(), userId));
+                idempotencyKey, PATH, "POST", new Fingerprint(orderNo, userId, request), CancelResult.class,
+                () -> cancelService.cancel(orderNo, request.cancelAmount(), request.reason(), userId, idempotencyKey));
 
         return ResponseEntity.ok(result);
     }
@@ -59,9 +60,13 @@ public class CancelController {
         long userId = Long.parseLong(principal.getName());
         CancelResult result = idempotencyService.execute(
                 idempotencyKey, "/api/v1/orders/" + orderNo + "/items/" + orderItemId + "/cancel",
-                "POST", request, CancelResult.class,
-                () -> cancelService.cancelLine(orderNo, orderItemId, request.reason(), userId));
+                "POST", new Fingerprint(orderNo, userId, request), CancelResult.class,
+                () -> cancelService.cancelLine(orderNo, orderItemId, request.reason(), userId, idempotencyKey));
         return ResponseEntity.ok(result);
+    }
+
+    /** 멱등 기록이 견주는 값. */
+    record Fingerprint(String orderNo, long userId, Object request) {
     }
 
     /** 줄 취소 요청. 금액은 받지 않는다 — 환불액은 서버가 주문 시점 안분으로 정한다. */
