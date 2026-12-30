@@ -19,6 +19,7 @@ import org.springframework.data.domain.Pageable;
 import com.beomsu.becommerce.audit.AuditService;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.io.InputStream;
@@ -54,8 +55,11 @@ public class ReconciliationAdminService {
      *
      * <p>매칭 엔진({@link ReconciliationService#reconcile})이 결과를 이미 영속하므로,
      * 여기서는 반환된 결과를 타입별로 세어 요약만 만든다. 불일치는 PENDING 예외 큐로 남아 수기 확정을 기다린다.
+     *
+     * <p>격리 수준을 여기에 적는 이유: 매칭 엔진이 내부 기록을 여러 번 나눠 읽는데, 트랜잭션은 여기서 시작하므로
+     * 안쪽에 적은 격리 수준은 쓰이지 않는다.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
     public ReconRunSummary run(LocalDate tradeDate, InputStream file) {
         ParseResult parsed = parser.parse(file);
         List<ReconciliationResult> results =
