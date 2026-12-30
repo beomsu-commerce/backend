@@ -1,6 +1,7 @@
 package com.beomsu.becommerce.order.compensation;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -49,7 +50,12 @@ public class CompensationAdminService {
         if (task.getStatus() != CompensationStatus.FAILED) {
             throw CompensationException.notRetryable(task.getStatus());
         }
-        executor.reopen(id);
+        try {
+            executor.reopen(id);
+        } catch (PessimisticLockingFailureException e) {
+            // 먼저 통과한 요청이 PG 응답을 DB 락 대기 상한보다 오래 기다리는 중이다. 이 요청은 아무 것도 바꾸지 않았다.
+            throw CompensationException.busy();
+        }
         try {
             executor.attemptWaiting(id);
         } catch (Exception e) {

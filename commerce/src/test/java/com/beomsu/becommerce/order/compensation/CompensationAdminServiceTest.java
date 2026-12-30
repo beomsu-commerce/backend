@@ -12,6 +12,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -187,6 +188,19 @@ class CompensationAdminServiceTest {
                         e -> assertThat(e.code()).isEqualTo("INVALID_STATE_TRANSITION"));
 
         verifyNoInteractions(paymentService);
+    }
+
+    @Test
+    @DisplayName("retry: 재무장이 행 잠금을 못 얻으면 500 이 아니라 409 코드로 거절한다(#572)")
+    void retryLockTimeoutIsConflict() {
+        found(7L, failedTask());
+        doThrow(new CannotAcquireLockException("Lock wait timeout exceeded")).when(executor).reopen(7L);
+
+        assertThatThrownBy(() -> service.retry(7L))
+                .isInstanceOfSatisfying(DomainException.class,
+                        e -> assertThat(e.code()).isEqualTo("INVALID_STATE_TRANSITION"));
+
+        verify(executor, never()).attemptWaiting(anyLong());
     }
 
     @Test

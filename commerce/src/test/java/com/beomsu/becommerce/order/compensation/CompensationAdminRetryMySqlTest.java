@@ -48,6 +48,9 @@ class CompensationAdminRetryMySqlTest {
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry registry) {
         SharedContainers.register(registry, "CompensationAdminRetry");
+        // 락 대기 상한(기본 50초)을 줄여 시간 초과 응답을 본다
+        registry.add("spring.datasource.hikari.connection-init-sql",
+                () -> "SET SESSION innodb_lock_wait_timeout = 3");
     }
 
     @Autowired CompensationAdminService adminService;
@@ -170,6 +173,31 @@ class CompensationAdminRetryMySqlTest {
         attempting.get(30, TimeUnit.SECONDS);
         assertThat(statusOf(taskId)).isEqualTo("DONE");
         assertRefundedOnce(orderNo);
+    }
+
+    @Test
+    @DisplayName("재시도가 행 잠금을 락 대기 상한까지 못 얻으면 INVALID_STATE_TRANSITION 으로 거절한다(#572)")
+    void retryRejectsWhenLockWaitTimesOut() throws Exception {
+        String orderNo = paidOrder();
+        long taskId = failedTask(orderNo);
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        var holder = CompletableFuture.runAsync(() -> transaction.executeWithoutResult(status -> {
+            jdbc.queryForObject("select id from compensation_tasks where id = ? for update", Long.class, taskId);
+            locked.countDown();
+            await(release);
+        }), pool);
+        assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+
+        try {
+            assertThat(CompletableFuture.supplyAsync(() -> retry(taskId), pool).get(20, TimeUnit.SECONDS))
+                    .isEqualTo("INVALID_STATE_TRANSITION");
+        } finally {
+            release.countDown();
+        }
+
+        holder.get(10, TimeUnit.SECONDS);
+        assertThat(statusOf(taskId)).isEqualTo("FAILED");
     }
 
     private static void await(CountDownLatch latch) {

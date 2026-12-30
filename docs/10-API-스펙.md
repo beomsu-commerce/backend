@@ -293,7 +293,7 @@
 | GET | `/admin/dlq` | DLQ 메시지 조회 |
 | POST | `/admin/dlq/{id}/retry` | DLQ 재처리 |
 | GET | `/admin/compensations?status=FAILED` | 보상 실패 수동 처리 큐. `status`는 `PENDING`, `DONE`, `FAILED`이고 생략하면 `FAILED` |
-| POST | `/admin/compensations/{id}/retry` | `FAILED` 보상 태스크 수동 재시도. 응답 `{"id": 1, "retried": true}`의 `retried`는 보상이 끝난(`DONE`) 경우만 `true`. 서킷 거절, 연결 실패, 결과 모름, 결제 미확정은 `false`. 없는 id는 404 `COMPENSATION_NOT_FOUND`. `PENDING`(배치가 처리)과 `DONE`은 409 `INVALID_STATE_TRANSITION`. 동시에 요청하면 하나만 통과하고 나머지는 409 |
+| POST | `/admin/compensations/{id}/retry` | `FAILED` 보상 태스크 수동 재시도. 응답 `{"id": 1, "retried": true}`의 `retried`는 보상이 끝난(`DONE`) 경우만 `true`. 서킷 거절, 연결 실패, 결과 모름, 결제 미확정은 `false`. 없는 id는 404 `COMPENSATION_NOT_FOUND`. `PENDING`(배치가 처리)과 `DONE`은 409 `INVALID_STATE_TRANSITION`. 동시에 요청하면 하나만 통과하고 나머지는 409. 앞선 요청을 기다리다 DB 락 대기 상한을 넘겨도 409 |
 | GET | `/admin/orders/{orderNo}/narrative` | 이 주문에 무슨 일이 있었는지 한 문단으로. 읽기 전용, 못 만들면 204. 기본은 모델 없는 템플릿(18 문서) |
 | POST | `/admin/orders/{orderNo}/narrative/compare` | 두 서술을 출처를 가린 채 제시(A/B, 순서 무작위). 비교할 게 없으면 204 |
 | POST | `/admin/orders/narrative/compare/{id}` | 선택 `{"choice": "A"\|"B"\|"TIE"}`. 고른 뒤에야 출처 공개 |

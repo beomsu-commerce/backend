@@ -70,8 +70,13 @@ public class PaymentCancelTx {
     /**
      * Phase 1 — 취소 대상 확정(짧은 tx, 읽기 전용). 취소 가능 여부까지 여기서 걸러
      * <b>불가능한 취소를 PG에 보내지 않는다</b>. 상태는 바꾸지 않는다.
+     *
+     * <p>{@link PaymentException} 은 롤백 표시를 남기지 않는다. 보상 실행기의 트랜잭션에 참여해 불리는데,
+     * 여기서 나간 예외는 "이미 취소됨"·"미확정" 같은 답이고 실행기가 받아서 태스크 상태를 적어야 한다.
+     * 표시를 남기면 그 기록이 커밋에서 사라진다(#572). 이 메서드는 읽기만 하므로 커밋될 쓰기가 없다.
+     * 예외를 받지 않고 위로 던지는 호출자의 트랜잭션은 그대로 롤백된다.
      */
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, noRollbackFor = PaymentException.class)
     public CancelTarget resolveByOrderNo(String orderNo, Money cancelAmount) {
         Payment payment = paymentRepository.findFirstByOrderNoAndStatusIn(orderNo, CANCELABLE)
                 .orElseThrow(() -> notCancelable(orderNo));
