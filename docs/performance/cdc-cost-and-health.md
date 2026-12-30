@@ -4,7 +4,7 @@
 - MySQL CPU 는 poll 값과 무관했다.
 - 기준(5%p 미만)대로 100 을 유지한다.
 - 커넥터 감시는 상태(Connect REST)와 흐름(하트비트 나이)을 따로 본다.
-- 판정 기준은 [이슈 #252](https://github.com/dj258255/BE-commerce/issues/252)에 측정 전에 적었다.
+- 판정 기준은 [이슈 #252](https://github.com/beomsu-commerce/backend/issues/252)에 측정 전에 적었다.
 
 E1b 에서 `poll.interval.ms` 를 500 → 100 으로 줄여 lag p95 를 1,944ms → 13ms 로 만들었다(트러블슈팅 기록 열린 항목 8). 그 대가는 재지 않았다.
 - 그리고 커넥터를 감시하는 것이 없었다.

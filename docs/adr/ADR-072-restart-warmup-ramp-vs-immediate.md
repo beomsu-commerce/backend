@@ -34,7 +34,7 @@
   - 1차 구현은 100ms 창별 원시 지연 p95로 측정
   - 원시 지연에는 콜드 배율 감쇠가 트래픽 방식과 무관하게 섞여 두 조건을 모두 지배함
   - 큐잉 효과가 가려져 대기 시간만 따로 보도록 수정
-- 판정 기준은 측정 전 [이슈 #422](https://github.com/dj258255/BE-commerce/issues/422)에 기록
+- 판정 기준은 측정 전 [이슈 #422](https://github.com/beomsu-commerce/backend/issues/422)에 기록
 
 ## 실측 결과
 

@@ -1,6 +1,6 @@
 # 홈 페이지네이션 실측 (#237)
 
-- 판정 기준은 [이슈 #237](https://github.com/dj258255/BE-commerce/issues/237)에 측정 전에 적음
+- 판정 기준은 [이슈 #237](https://github.com/beomsu-commerce/backend/issues/237)에 측정 전에 적음
 - 결정은 [ADR-052](../adr/ADR-052-home-pagination-cursor.md)
 
 ## 무엇을 쟀나

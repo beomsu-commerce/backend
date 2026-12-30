@@ -29,7 +29,7 @@
 - 항목 처리는 실제 DB I/O 없이 수수료 계산(산술)만 수행
 - 판매자별 gross 합산은 `ConcurrentHashMap`의 원자적 `addAndGet`으로 모음
   - 동시 쓰기 자체가 사고인지, 원자적 병합이면 안전한지를 구분해서 확인
-- 판정 기준은 측정 전 [이슈 #424](https://github.com/dj258255/BE-commerce/issues/424)에 기록
+- 판정 기준은 측정 전 [이슈 #424](https://github.com/beomsu-commerce/backend/issues/424)에 기록
 
 ## 실측 결과
 

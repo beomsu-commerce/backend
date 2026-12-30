@@ -215,7 +215,7 @@ ADR-020과 붙어 있다.
 
 - PG 지연 3초, 결제 50/s, 조회 20/s, 45초.
 - 요구 동시성은 50 × 3 = 150.
-- 예측과 판정 기준은 [이슈 #335](https://github.com/dj258255/BE-commerce/issues/335)에 측정 전에 적었다.
+- 예측과 판정 기준은 [이슈 #335](https://github.com/beomsu-commerce/backend/issues/335)에 측정 전에 적었다.
 - 표와 원자료는 [리포트](../performance/pg-cap-workers.md).
 
 | 상한 | 예측 거절 | 워커 100 | 워커 150 | 워커 200 |
@@ -494,7 +494,7 @@ read-timeout 을 2초로 조이는 것도 하지 않는다.
 - PR #396(213b46c)이 승인 타임아웃 재전송(`payment.pg.approve-resend-max-attempts`, 기본 1)을 추가했다.
 - 재전송도 이 문서의 상한(40)과 승인 서킷을 그대로 거친다.
 - 느리거나 일부 응답을 잃는 PG 브라운아웃에서 재전송이 PG 부하와 사용자 체감 지연에 어떤 대가를 내는지 쟀다.
-- 판정 기준은 측정 전에 [이슈 #398](https://github.com/dj258255/BE-commerce/issues/398)에 적었다.
+- 판정 기준은 측정 전에 [이슈 #398](https://github.com/beomsu-commerce/backend/issues/398)에 적었다.
 
 조건
 - 조건 넷을 순서대로 돌렸다(도착률 30/s, 60초, 워밍업 15초, 상한 40).
@@ -562,7 +562,7 @@ read-timeout 을 2초로 조이는 것도 하지 않는다.
 - 위 절의 결론대로 느림 조건(상한 포화)에서는 재전송이 최종 실패를 31.3%→56.2%로 늘렸다.
 - 손실 조건(상한 안 물림)에서는 15.1%→2.4%로 줄였다.
 - 재전송 시점에 상한(`payment.pg.max-concurrent-calls`, 기본 40) 중 빈 자리가 일정 수 미만이면 재전송하지 않고 기존 UNKNOWN을 유지하는 예산(`payment.pg.approve-resend-min-headroom`)을 두면 두 조건을 가려낼 수 있는지 쟀다.
-- 판정 기준은 측정 전에 [이슈 #404](https://github.com/dj258255/BE-commerce/issues/404)에 적었다.
+- 판정 기준은 측정 전에 [이슈 #404](https://github.com/beomsu-commerce/backend/issues/404)에 적었다.
 
 설계 선택: 토큰 버킷 대 상한 여유
 - 토큰 버킷(최근 승인 대비 재전송 비율)은 최근 승인 처리율을 시간창으로 집계하는 별도 상태가 필요하다.
@@ -643,7 +643,7 @@ read-timeout 을 2초로 조이는 것도 하지 않는다.
   → 그러면 "고객이 이미 포기했다"는 신호 자체가 사라진다.
 
 측정
-- 판정 기준은 측정 전에 [이슈 #409](https://github.com/dj258255/BE-commerce/issues/409)에 적었다.
+- 판정 기준은 측정 전에 [이슈 #409](https://github.com/beomsu-commerce/backend/issues/409)에 적었다.
 - 느린 PG(지연 5000ms, read-timeout 2000ms, 상한 40, 이 ADR 운영값), 도착률 30/s, 60초.
 - 요청의 30%에 이미 지난 데드라인(-1000ms, `late-` 접두어)을, 70%에 넉넉한 미래 데드라인(+30000ms, `normal-` 접두어)을 실었다.
 - OFF(대조군) 대 ON(넣은 뒤)을 비교했다.
@@ -947,7 +947,7 @@ read-timeout 을 2초로 조이는 것도 하지 않는다.
 - 26절과 27절 트레이드오프 실험은 비교 근거를 남기는 것이 목적이고 결정된 기능은 아니다.
 
 조건
-- 판정 기준은 측정 전에 [이슈 #415](https://github.com/dj258255/BE-commerce/issues/415)에 적었다.
+- 판정 기준은 측정 전에 [이슈 #415](https://github.com/beomsu-commerce/backend/issues/415)에 적었다.
 - PG 스텁 지연은 요청마다 독립적으로 95% 50ms(빠름), 5% 2000ms(꼬리)를 뽑는다.
 - hedge delay 100ms(빠른 쪽보다 살짝 위, 느린 쪽보다 한참 아래).
 - 요청 300건, 동시성 30, 3회 실행.

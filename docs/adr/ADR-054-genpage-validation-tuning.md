@@ -3,7 +3,7 @@
 - 상태: 대체됨(ADR-053). 기각 유지(기본값 꺼짐). 본문은 ADR-053의 "검증 기간 재튜닝" 절로 옮겼다
 - 날짜: 2026-09-24
 - 관련: `personalization/pipeline/train_genpage.py`(`GENPAGE_MODE=validate|final`),
-  [리포트](../../personalization/docs/runs/hm-genpage-report.md), [ADR-053](ADR-053-genpage-mini-not-default.md), [ADR-060](ADR-060-genpage-serves-purchases.md), 이슈 #242
+  [리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/hm-genpage-report.md), [ADR-053](ADR-053-genpage-mini-not-default.md), [ADR-060](ADR-060-genpage-serves-purchases.md), 이슈 #242
 
 ## 요약
 

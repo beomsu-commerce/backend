@@ -68,3 +68,6 @@ personalization/docs/runs/**/scores.json*
 personalization/docs/runs/*-s2-app/m1.json
 personalization/docs/runs/**/sample.json
 personalization/docs/runs/**/accounts.json
+
+# 개인 메모
+*.local.md

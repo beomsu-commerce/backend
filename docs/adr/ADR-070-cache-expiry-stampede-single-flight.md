@@ -26,7 +26,7 @@
   - 로더를 이 저장소 Hikari 기본값(ADR-022, `maximum-pool-size: 20`)과 같은 크기의 고정 스레드 풀에서 돌림
   - 동시 로더 호출이 풀보다 많으면 큐잉이 생김
   - 무제한 병렬 로더를 쓰면 NAIVE도 SINGLEFLIGHT도 벽시계 지연이 로더 지연과 비슷하게 끝나 DB 과부하라는 실험의 요점이 드러나지 않음
-- 판정 기준은 측정 전 [이슈 #417](https://github.com/dj258255/BE-commerce/issues/417)에 적음
+- 판정 기준은 측정 전 [이슈 #417](https://github.com/beomsu-commerce/backend/issues/417)에 적음
 
 ## 실측 결과 (3회 반복)
 

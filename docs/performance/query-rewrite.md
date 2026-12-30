@@ -2,7 +2,7 @@
 
 - 한국어 검색어의 0건 비율을 90%대에서 10~12% 로 줄였지만 판정 기준(5% 이하)을 넘지 못해 기본으로 켜지 않는다.
 - 기존 쿼리 545개의 품질은 한 쿼리도 바뀌지 않았다.
-- 판정 기준과 미국식 목록은 [이슈 #260](https://github.com/dj258255/BE-commerce/issues/260)에 측정 전에 적었다.
+- 판정 기준과 미국식 목록은 [이슈 #260](https://github.com/beomsu-commerce/backend/issues/260)에 측정 전에 적었다.
 - 결정은 [ADR-063](../adr/ADR-063-query-rewrite-not-default.md).
 
 ## 측정 전에 확인한 것

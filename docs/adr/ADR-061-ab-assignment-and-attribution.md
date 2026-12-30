@@ -3,7 +3,7 @@
 - 상태: **채택**(기반). 실험은 기본으로 꺼져 있다(`app.experiments.rec-history.enabled=false`)
 - 날짜: 2026-09-24
 - 관련: `ExperimentAssigner`, `RecommendationService`, `HomeImpression`, `V68__home_impression_experiment.sql`, `tools/ab_analysis.py`,
-  [검증 리포트](../../personalization/docs/runs/20260924-ab-e2e/report.md), [ADR-043](ADR-043-home-impression-log.md), [ADR-060](ADR-060-genpage-serves-purchases.md), 이슈 #256
+  [검증 리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260924-ab-e2e/report.md), [ADR-043](ADR-043-home-impression-log.md), [ADR-060](ADR-060-genpage-serves-purchases.md), 이슈 #256
 
 ## 맥락
 

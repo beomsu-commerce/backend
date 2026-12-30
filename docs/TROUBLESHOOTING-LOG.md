@@ -1,7 +1,7 @@
 # 트러블슈팅 기록
 
 - "지금 무엇이 열려 있는가"와 "닫은 것은 어떻게 닫았는가"를 한 곳에 모은다.
-- 결정의 이유는 [ADR](adr/), 실측 원자료는 [`performance/`](performance/README.md)·[`personalization/docs/runs/`](../personalization/docs/runs)에 있다. 이 파일은 그 둘로 가는 색인이다.
+- 결정의 이유는 [ADR](adr/), 실측 원자료는 [`performance/`](performance/README.md)·[`personalization/docs/runs/`](https://github.com/beomsu-commerce/personalization/tree/main/personalization/docs/runs)에 있다. 이 파일은 그 둘로 가는 색인이다.
 
 따로 두는 이유:
 
@@ -30,7 +30,7 @@
 - 10(조회가 승인과 서킷을 같이 쓴다)은 닫았다.
   → 서킷을 승인 · 취소 · 조회로 나눴다([#372](34-결제-재시도와-retry-storm-실험.md#2026-09-26-서킷을-승인취소조회로-나눴다-372)).
 - 9(홈 2쪽 앱 용량)는 닫았다.
-  → 요청마다 돌던 count 쿼리였다([#284 리포트](../personalization/docs/runs/20260925-page2-capacity/report.md), 초당 30 → 120건).
+  → 요청마다 돌던 count 쿼리였다([#284 리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260925-page2-capacity/report.md), 초당 30 → 120건).
 - 6(셰딩 우선순위)·8(`poll.interval.ms` 비용)은 닫았다([ADR-058](adr/ADR-058-shed-browse-before-webhook.md) · [ADR-059](adr/ADR-059-cdc-poll-and-health.md)).
 
 ---
@@ -59,7 +59,7 @@
 |---|---|---|
 | CDC 가 아웃박스보다 느리다 | 기본값으로 재니 lag p95 1,944ms vs 14ms (139배) | 느린 원인은 명시하지 않은 기본값이었다. 튜닝하니 13ms, 사실상 같다 |
 | PG 동시 호출 상한이 웹훅을 지킨다 | §14.6 에서 10초 초과 26.1% → 0% | 상한은 PG 를 부르는 워커만 묶는다. 조회가 초당 200건 더해지자 웹훅이 DB 커넥션 줄에 서서 15.6% 가 10초를 넘었다. 조회를 먼저 돌려보내 0% |
-| 조회 셰딩 문턱 16 은 커넥션 4개를 남겨 웹훅을 지킨다 | 커넥션 20 중 4 를 결제·웹훅 몫으로 남기니까(ADR-058) | 남는 몫이 0 인 20 도 지켰고 풀을 넘는 28 부터 무너졌다(p95 4.1초, 32 에서 10초 초과 22%). 문턱이 묶는 것은 커넥션 줄의 길이다. 8·12·16·20 을 재서 12 로 바꿨다([#329](https://github.com/dj258255/BE-commerce/issues/329)) |
+| 조회 셰딩 문턱 16 은 커넥션 4개를 남겨 웹훅을 지킨다 | 커넥션 20 중 4 를 결제·웹훅 몫으로 남기니까(ADR-058) | 남는 몫이 0 인 20 도 지켰고 풀을 넘는 28 부터 무너졌다(p95 4.1초, 32 에서 10초 초과 22%). 문턱이 묶는 것은 커넥션 줄의 길이다. 8·12·16·20 을 재서 12 로 바꿨다([#329](https://github.com/beomsu-commerce/backend/issues/329)) |
 | 복구 백오프의 첫 간격을 줄이면 막힌 결제를 빨리 확정한다 | 더 자주 물으니까 | 10분 창에서 확정 지연은 15초 160초 · 1분 178초로 거의 같았다(시도 간격이 막힌 시간만큼 커진다). 조회는 1.4배, 막힌 건이 청크 자리를 가져가 풀리는 건 해소는 1.56배로 늘었다. 지연을 줄이는 것은 상한이다([#330](performance/recovery-backoff.md)) |
 | 조회 재시도는 장애 중 PG 호출을 부풀린다 | 실패 한 번에 세 번 부르니까 | 호출마다 따로 실패하면 성공할 때까지의 조회는 재시도와 무관하게 1/(1−실패율)이다. 1·5·10% 에서 건당 조회가 시도 1·2·3회 사이 1.7% 안에서 같았고, 3회는 확정만 앞당겼다. 확정을 늦춘 것은 서킷이었다([#334](34-결제-재시도와-retry-storm-실험.md#2026-09-26-일시-장애에서-재시도-횟수를-바꿔-봤다-334)) |
 | 리플리카가 둘이고 graceful shutdown 이면 롤링은 무중단이다 | 연결을 못 맺은 요청은 nginx 가 다른 리플리카로 넘기니까(ADR-029 는 병존만 확인했다) | 차례로 재시작만 하자 30건 · 281건이 끊겼다. 먼저 재시작한 쪽이 nginx 의 실패 표시(10초)에 묶여 있는 동안 두 번째를 멈춰 살아 있는 upstream 이 없었다. LB 에서 빼고 재시작한 뒤 넣으면 두 번 다 0 건([#338](performance/rolling-deploy.md)) |
@@ -126,6 +126,6 @@
 |---|---|
 | 지금 무엇이 열려 있는가 | 이 문서의 「열린 것」 |
 | 왜 그렇게 정했는가 | [ADR](adr/) 65편, 상태가 `채택`·`기각`·`미결` 중 하나 |
-| 실제로 무엇을 확인했는가 | [`performance/`](performance/README.md) · [`../personalization/docs/runs/`](../personalization/docs/runs), 원자료와 재현 명령 |
+| 실제로 무엇을 확인했는가 | [`performance/`](performance/README.md) · [`../personalization/docs/runs/`](https://github.com/beomsu-commerce/personalization/tree/main/personalization/docs/runs), 원자료와 재현 명령 |
 | 언제 끝날 것으로 봤는가 | 이슈·PR 본문의 「작업 상태」(예상 시간 · 실제 시간 · 불확실성) |
 | 사용자에게 무엇이 나갔는가 | [`../CHANGELOG.md`](../CHANGELOG.md) |

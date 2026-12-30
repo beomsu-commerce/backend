@@ -370,7 +370,7 @@ C를 하기로 하면 `confirmSettlement`의 경고 처리부터 바꾼다.
   → 불일치를 바로 비교하면 대개 아직 반영 중이다
   → 일정 시간 뒤에 비교한다
 
-판정 기준은 측정 전에 [이슈 #473](https://github.com/dj258255/BE-commerce/issues/473)에 적었다.
+판정 기준은 측정 전에 [이슈 #473](https://github.com/beomsu-commerce/backend/issues/473)에 적었다.
 토픽별 재생 두 방식과 사후 탐색 하나는 측정 전에 이슈 댓글로 더했다.
 
 #### 하네스

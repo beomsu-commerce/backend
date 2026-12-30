@@ -3,7 +3,7 @@
 - 상태: 기각(생성 중 차단 미채택). 기본값은 `AFTER_GENERATION` 그대로다
 - 날짜: 2026-09-24
 - 관련: `ConstraintPolicy.DURING_GENERATION`, `ModelClient#supportsConstrainedGeneration`,
-  [ADR-038](ADR-038-constraint-revalidation-timing.md), [E4-b 리포트](../../personalization/docs/runs/), 이슈 #227
+  [ADR-038](ADR-038-constraint-revalidation-timing.md), [E4-b 리포트](https://github.com/beomsu-commerce/personalization/tree/main/personalization/docs/runs), 이슈 #227
 
 ## 맥락
 

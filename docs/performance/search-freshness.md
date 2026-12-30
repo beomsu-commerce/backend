@@ -3,7 +3,7 @@
 - 상품·가격·재고 변경이 검색 결과에 반영되기까지 p95 는 Lucene + CDC 가 1.12초, ES + CDC 가 1.20초였다
 - 두 방식 모두 600건 중 놓친 변경이 없었다
 - 지금 방식(10분마다 전체 재색인)은 60건 모두 30초 안에 반영되지 않았다
-- 판정 기준은 [이슈 #246](https://github.com/dj258255/BE-commerce/issues/246)에 측정 전에 적었다
+- 판정 기준은 [이슈 #246](https://github.com/beomsu-commerce/backend/issues/246)에 측정 전에 적었다
 - 결정은 [ADR-056](../adr/ADR-056-search-index-freshness-by-cdc.md)
 
 ## 배경
@@ -81,7 +81,7 @@
 
 ## 갱신 주기와 몰림 (#354)
 
-- 판정 기준과 예측은 [이슈 #354](https://github.com/dj258255/BE-commerce/issues/354)에 측정 전에 적었다.
+- 판정 기준과 예측은 [이슈 #354](https://github.com/beomsu-commerce/backend/issues/354)에 측정 전에 적었다.
 - 공유 compose 대신 일회용 CDC 스택(MySQL binlog · Kafka · Debezium, 포트 13326 · 19092 · 18083, 원자료의 `compose.cdc-exp.yaml`)에서 `lucene-cdc` 앱 두 대로 쟀다.
 - 커넥터 설정은 저장소 그대로다.
 

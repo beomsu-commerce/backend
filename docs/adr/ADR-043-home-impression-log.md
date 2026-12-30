@@ -3,7 +3,7 @@
 - 상태: 채택
 - 날짜: 2026-09-21
 - 관련: `HomeImpression`, `ImpressionRecorder`, `HomeComposer`, `V61__home_impressions.sql`,
-  [M7 리포트](../../personalization/docs/runs/20260921-m7-홈-조립/report.md), [ADR-042](ADR-042-home-composer-boundary.md)
+  [M7 리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260921-m7-%ED%99%88-%EC%A1%B0%EB%A6%BD/report.md), [ADR-042](ADR-042-home-composer-boundary.md)
 
 ## 맥락
 

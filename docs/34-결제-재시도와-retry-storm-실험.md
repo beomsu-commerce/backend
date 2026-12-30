@@ -93,7 +93,7 @@ retry_events=32 exhausted=0 elapsed_ms=45
 - 시도 횟수를 1 · 2 · 3회로 바꿨다(`payment.pg.query-max-attempts`).
 - 미확정 1,000건을 복구 배치(청크 50 · 주기 5초 · 백오프 1·2·4·8분)가 확정하는 동안 관계없는 읽기를 초당 20건 보냈다.
 - 실패율 1·5% 는 창 10분, 10·30% 는 20분이다. 설정마다 인스턴스 하나(일회용 MySQL)를 썼다.
-- 판정 기준과 예측은 [이슈 #334](https://github.com/dj258255/BE-commerce/issues/334)에 측정 전에 적었다.
+- 판정 기준과 예측은 [이슈 #334](https://github.com/beomsu-commerce/backend/issues/334)에 측정 전에 적었다.
 
 예측:
 

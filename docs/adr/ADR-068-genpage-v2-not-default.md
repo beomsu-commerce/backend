@@ -2,7 +2,7 @@
 
 - 상태: **채택**(v2 모델은 기본으로 켜지 않는다). 서빙 서버 · 문맥 구성 · 재고 확인 옵션은 남긴다
 - 날짜: 2026-09-26
-- 관련: [계획](../../personalization/docs/genpage-v2/PLAN.md) · [원문 대조](../../personalization/docs/genpage-v2/AUDIT.md) · [진행 · 결과](../../personalization/docs/genpage-v2/STATUS.md) · [백엔드 실험](../../personalization/docs/genpage-v2/BACKEND.md), [ADR-053](ADR-053-genpage-mini-not-default.md) · [ADR-054](ADR-054-genpage-validation-tuning.md) · [ADR-050](ADR-050-post-filter-over-constrained-generation.md) · [ADR-065](ADR-065-admission-by-observed-throughput.md), 마일스톤 GenPage v2, 이슈 #296 ~ #318
+- 관련: [계획](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/genpage-v2/PLAN.md) · [원문 대조](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/genpage-v2/AUDIT.md) · [진행 · 결과](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/genpage-v2/STATUS.md) · [백엔드 실험](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/genpage-v2/BACKEND.md), [ADR-053](ADR-053-genpage-mini-not-default.md) · [ADR-054](ADR-054-genpage-validation-tuning.md) · [ADR-050](ADR-050-post-filter-over-constrained-generation.md) · [ADR-065](ADR-065-admission-by-observed-throughput.md), 마일스톤 GenPage v2, 이슈 #296 ~ #318
 
 ## 맥락
 

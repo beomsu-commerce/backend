@@ -3,7 +3,7 @@
 - 상태: 채택(경로). 기본값은 그대로 `model.kind=stub`, `history-source=activity`, `repeat-first=false`다. 켜는 것은 A/B 뒤다
 - 날짜: 2026-09-24
 - 관련: `PurchaseHistoryFacts`, `RecommendationService`, `ModelRequestBody`, `genpage_server.py`,
-  [리포트](../../personalization/docs/runs/hm-genpage-report.md), [ADR-053](ADR-053-genpage-mini-not-default.md), [ADR-054](ADR-054-genpage-validation-tuning.md), 이슈 #254
+  [리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/hm-genpage-report.md), [ADR-053](ADR-053-genpage-mini-not-default.md), [ADR-054](ADR-054-genpage-validation-tuning.md), 이슈 #254
 
 ## 맥락
 

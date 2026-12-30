@@ -5,7 +5,7 @@
 - 동점을 상품 id 로 끊자 중복 0, 누락 9 가 됐다.
 - 판정 기준(0)은 엄밀히 넘지 못했고, 남은 9건은 동점 정렬로 풀 수 없는 원인이다.
 - 홈은 인기 표와 재고가 바뀌어도 중복·품절 노출이 0 이었다.
-- 기준은 [이슈 #258](https://github.com/dj258255/BE-commerce/issues/258)에 측정 전에 적었다.
+- 기준은 [이슈 #258](https://github.com/beomsu-commerce/backend/issues/258)에 측정 전에 적었다.
 - 결정은 [ADR-062](../adr/ADR-062-search-tie-break-by-id.md).
 
 [홈 페이지네이션 리포트](home-pagination.md)의 "말하지 않는 것"에 "쪽을 넘기는 동안 카탈로그·인기 표가 바뀌는 경우는 재지 않았다"가 있었다.
