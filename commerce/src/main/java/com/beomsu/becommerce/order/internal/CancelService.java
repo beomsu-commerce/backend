@@ -9,8 +9,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-import java.util.concurrent.atomic.AtomicBoolean;
-
 /**
  * 주문 취소 오케스트레이션 애플리케이션 서비스 — order 모듈의 취소 진입점.
  *
@@ -87,12 +85,7 @@ public class CancelService {
 
     /** 교착으로 롤백되면 같은 계획으로 정산만 다시 한다. PG 취소와 장부 반영은 이미 커밋돼 있다. */
     private CancelResult settle(String orderNo, CancelTx.Plan plan) {
-        AtomicBoolean rolledBack = new AtomicBoolean();
-        return DeadlockRetry.run(
-                () -> rolledBack.get() ? cancelTx.settleAgain(orderNo, plan) : cancelTx.settle(orderNo, plan),
-                () -> {
-                    rolledBack.set(true);
-                    meterRegistry.counter("cancel.deadlock.retry", "step", "settle").increment();
-                });
+        return DeadlockRetry.run(() -> cancelTx.settle(orderNo, plan),
+                () -> meterRegistry.counter("cancel.deadlock.retry", "step", "settle").increment());
     }
 }

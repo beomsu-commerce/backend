@@ -6,6 +6,7 @@ import com.beomsu.becommerce.payment.pg.ResilientPgClient;
 import com.beomsu.becommerce.point.PointService;
 import com.beomsu.becommerce.shared.Money;
 import com.beomsu.becommerce.testsupport.SharedContainers;
+import com.beomsu.becommerce.wallet.WalletService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -57,6 +58,12 @@ class CancelDeadlockMySqlTest extends StockReservationTestSupport {
 
     @Autowired
     CancelService cancelService;
+
+    @Autowired
+    CancelTx cancelTx;
+
+    @Autowired
+    WalletService walletService;
 
     @Autowired
     IdempotencyService idempotencyService;
@@ -134,6 +141,27 @@ class CancelDeadlockMySqlTest extends StockReservationTestSupport {
                 .isInstanceOf(CannotAcquireLockException.class);
 
         assertCardRefunded(3_000);
+    }
+
+    @Test
+    @DisplayName("같은 잔액으로 계획한 두 취소 가운데 하나가 끝난 뒤 정산하는 쪽은 포인트와 월렛을 또 돌려주지 않는다")
+    void settlesAfterAnotherCancelFinished() {
+        paid();
+        pointService.earn(userId, 10_000, "seed-" + orderNo);
+        pointService.use(userId, 2_000, orderNo);
+        walletService.charge(userId, 5_000);
+        walletService.use(userId, 1_000, orderNo);
+        CancelTx.Plan first = cancelTx.plan(orderNo, 3_000, userId);
+        CancelTx.Plan second = cancelTx.plan(orderNo, 3_000, userId);
+
+        cancelTx.settle(orderNo, first);
+
+        assertThatThrownBy(() -> cancelTx.settle(orderNo, second))
+                .satisfies(e -> assertThat(((OrderException) e).code()).isEqualTo("CANCEL_STATE_MISMATCH"));
+        assertThat(jdbc.queryForList("select amount from point_histories where order_no = ? and type = 'REFUND'",
+                Long.class, orderNo)).as("포인트 환불 이력").containsExactly(2_000L);
+        assertThat(jdbc.queryForList("select amount from wallet_transactions where order_no = ? and type = 'REFUND'",
+                Long.class, orderNo)).as("월렛 환불 이력").containsExactly(1_000L);
     }
 
     @Test

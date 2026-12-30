@@ -136,25 +136,8 @@ class CancelTx {
     }
 
     /**
-     * 교착으로 롤백된 정산을 같은 계획으로 다시 한다. 롤백된 사이 다른 취소가 같은 포인트나 월렛을 먼저 돌려줬으면
-     * 옛 계획대로 환불하지 않고 멈춘다. 이 확인 뒤에 끼어든 취소는 {@link #settle}의 버전 충돌이 막는다.
-     */
-    @Transactional
-    public CancelResult settleAgain(String orderNo, Plan plan) {
-        Order order = orderRepository.findByOrderNo(orderNo)
-                .orElseThrow(() -> OrderException.orderNotFound(orderNo));
-        if (order.getStatus() != OrderStatus.PAID
-                || pointService.refundableAmount(orderNo) < plan.alloc().fromPoint()
-                || walletService.refundableAmount(orderNo) < plan.alloc().fromWallet()) {
-            throw new OrderException("CANCEL_STATE_MISMATCH",
-                    "같은 주문의 다른 취소와 겹쳐 취소를 마무리하지 못했습니다. 고객센터에 문의해 주세요.");
-        }
-        return settle(orderNo, plan);
-    }
-
-    /**
      * Phase 3 — 정산(짧은 tx). 카드 취소가 끝난 뒤 내부 자원을 되돌린다. 포인트·월렛 환불은 멱등이 아니다.
-     * 커밋된 정산을 다시 부르지 않는다.
+     * 커밋된 정산을 다시 부르지 않는다. 교착으로 롤백된 정산은 같은 계획으로 다시 불러도 된다.
      */
     @Transactional
     public CancelResult settle(String orderNo, Plan plan) {
@@ -169,6 +152,15 @@ class CancelTx {
         // 저장은 그대로 두어 flush 가 두 번이어도 무방하다.
         order.markCancelAttempted();
         orderRepository.saveAndFlush(order);
+
+        // 계획한 뒤 다른 취소의 정산이 이미 끝났으면 버전 충돌 없이 여기까지 온다. 그 취소가 같은 포인트나 월렛을
+        // 돌려줬으면 옛 계획대로 또 돌려주지 않는다. 환불 메서드에는 상한이 없다(#597).
+        if (pointService.refundableAmount(orderNo) < alloc.fromPoint()
+                || walletService.refundableAmount(orderNo) < alloc.fromWallet()) {
+            throw new OrderException("CANCEL_STATE_MISMATCH", alloc.fromCard() > 0
+                    ? "같은 주문의 다른 취소와 겹쳐 취소를 마무리하지 못했습니다. 고객센터에 문의해 주세요."
+                    : "같은 주문의 다른 취소가 먼저 끝났습니다. 주문을 다시 조회해 주세요.");
+        }
 
         // 줄 취소를 환불보다 먼저 반영한다. 이미 취소된 줄이면 여기서 멈춰 환불(비멱등)이 두 번 나가지 않는다.
         OrderItem canceledLine = null;
