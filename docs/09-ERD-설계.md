@@ -1067,8 +1067,8 @@ CREATE TABLE stock_checks (
     decided_by VARCHAR(100) NULL,
     decided_at DATETIME(6)  NULL,
     PRIMARY KEY (id),
-    CONSTRAINT uk_stock_checks_order UNIQUE (order_no),
-    INDEX idx_stock_checks_status_created (status, created_at)
+    CONSTRAINT uk_stock_checks_order_no UNIQUE (order_no),
+    INDEX idx_stock_checks_status (status, created_at)
 );
 ```
 

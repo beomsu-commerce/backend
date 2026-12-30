@@ -7,6 +7,7 @@ import com.beomsu.becommerce.payment.PaymentService;
 import com.beomsu.becommerce.payment.forcecancel.ForceCancelService;
 import com.beomsu.becommerce.payment.pg.LedgerPgStub;
 import com.beomsu.becommerce.point.PointService;
+import com.beomsu.becommerce.wallet.WalletService;
 import com.beomsu.becommerce.reconciliation.integrity.IntegrityCheckService;
 import com.beomsu.becommerce.reconciliation.integrity.Invariant;
 import com.beomsu.becommerce.shared.Money;
@@ -114,6 +115,7 @@ abstract class OrderAfterForceCancelScenarios {
     @Autowired TransactionTemplate transaction;
     @Autowired Probe probe;
     @MockitoSpyBean PointService pointService;
+    @Autowired WalletService walletService;
 
     private final ExecutorService pool = Executors.newCachedThreadPool();
 
@@ -485,6 +487,87 @@ abstract class OrderAfterForceCancelScenarios {
         assertThat(status(p)).isEqualTo("CANCELED");
         assertThat(stock(p.productId())).isEqualTo(3);
         assertThat(reversed(p)).isEqualTo(80);
+    }
+
+    @ParameterizedTest(name = "포인트 {0}, 카드 {1}")
+    @CsvSource({"20000, 0", "0, 20000"})
+    @DisplayName("마지막이 아닌 줄 취소와 금액 취소가 합쳐 잔액을 모두 쓰면 주문이 닫히고 상품마다 재고가 한 번 돌아옴")
+    void lineAndAmountCancelsThatUseUpBalanceClose(long point, long card) {
+        long userId = user();
+        long first = product(3);
+        long second = product(3);
+        if (point > 0) {
+            pointService.earn(userId, point, "seed-" + UUID.randomUUID());
+        }
+        String orderNo = orders.saveAndFlush(Order.create(userId, List.of(
+                OrderItem.of(first, "A", 10_000, 1), OrderItem.of(second, "B", 10_000, 1)))).getOrderNo();
+        long paymentId = 0;
+        if (card > 0) {
+            paymentId = pay(orderNo, userId, card, point);
+        } else {
+            // 포인트로만 낸 주문은 결제 행이 없다
+            Order order = orders.findByOrderNo(orderNo).orElseThrow();
+            order.startPayment();
+            order.markPaid();
+            orders.saveAndFlush(order);
+            pointService.use(userId, point, orderNo);
+        }
+        Paid p = new Paid(orderNo, paymentId, userId, first);
+        long itemId = jdbc.queryForObject("select i.id from order_items i join orders o on o.id = i.order_id"
+                + " where o.order_no = ? and i.product_id = ?", Long.class, orderNo, first);
+        int firstBefore = stock(first);
+        int secondBefore = stock(second);
+        CancelTx.Plan line = cancelTx.planLine(orderNo, itemId, userId, LineCancelCalculator.BelowMinimumPolicy.KEEP);
+        cancelService.cancel(orderNo, 10_000, "변심", userId);
+        if (card > 0) {
+            paymentService.cancelByOrderNo(orderNo, Money.krw(10_000), "변심");
+        }
+
+        settle(p, line);
+
+        assertThat(status(p)).isEqualTo("CANCELED");
+        assertThat(stock(first) - firstBefore).as("줄 취소한 상품의 돌아온 재고").isEqualTo(1);
+        assertThat(stock(second) - secondBefore).as("나머지 상품의 돌아온 재고").isEqualTo(1);
+        assertThat(checks(p)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("월렛이 남은 주문은 카드 전액 강제 취소 뒤에도 PAID, 고객이 월렛 몫을 취소하면 닫힘")
+    void walletLeftKeepsOrderOpen() {
+        long userId = user();
+        long productId = product(3);
+        walletService.charge(userId, 6_000);
+        String orderNo = orders.saveAndFlush(Order.create(userId,
+                List.of(OrderItem.of(productId, "상품", 10_000, 1)))).getOrderNo();
+        String key = "pk-" + UUID.randomUUID();
+        long paymentId = checkoutTx.reserve(orderNo, key, Money.krw(4_000), 0, 6_000, userId).paymentId();
+        checkoutTx.settle(orderNo, paymentId, Money.krw(4_000), 0, 6_000,
+                paymentService.pgApprove(orderNo, key, Money.krw(4_000)));
+        Paid p = new Paid(orderNo, paymentId, userId, productId);
+
+        deliver(force(p, 4_000));
+
+        assertThat(status(p)).isEqualTo("PAID");
+        assertThat(checks(p)).isEmpty();
+
+        cancelService.cancel(orderNo, 6_000, "변심", userId);
+
+        assertThat(walletService.balance(userId)).isEqualTo(6_000);
+        assertThat(status(p)).isEqualTo("CANCELED");
+        assertThat(stock(productId)).isEqualTo(3);
+        assertThat(reversed(p)).isEqualTo(100);
+    }
+
+    @Test
+    @DisplayName("부분 강제 취소 뒤 고객이 남은 전액을 취소해 닫으면 끝수 적립까지 회수")
+    void customerCloseAfterForceReversesRemainingEarn() {
+        Paid p = paid(10_000, 0);
+        deliver(force(p, 3_333));
+
+        cancelService.cancel(p.orderNo(), 6_667, "변심", p.userId());
+
+        assertThat(status(p)).isEqualTo("CANCELED");
+        assertThat(reversed(p)).isEqualTo(100);
     }
 
     private long itemId(Paid p) {
