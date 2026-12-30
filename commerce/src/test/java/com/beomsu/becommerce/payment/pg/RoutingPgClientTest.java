@@ -45,7 +45,7 @@ class RoutingPgClientTest {
             if (error != null) throw error;
             return result;
         }
-        @Override public PgCancelResult cancel(PgCancelCommand c) { return new PgCancelResult("tx"); }
+        @Override public PgCancelResult cancel(PgCancelCommand c) { return new PgCancelResult("tx", c.cancelAmount()); }
         @Override public PgQueryResult query(String k) { return new PgQueryResult(PgPaymentStatus.NOT_FOUND, null); }
     }
 

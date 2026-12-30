@@ -101,12 +101,12 @@ class PgCancelLookupTest {
     void tossInquiryMapping() {
         var cancel = new TossPgClient.TossPayment.Cancel("t1", 3_000L, "사유", "DONE", "2026-12-30T23:59:59+09:00");
         PgCancelInquiry inquiry = TossPgClient.mapInquiry(new TossPgClient.TossPayment(
-                "PARTIAL_CANCELED", "카드", 10_000L, 7_000L, List.of(cancel), null));
+                "PARTIAL_CANCELED", "카드", 10_000L, 7_000L, List.of(cancel), null, null));
 
         assertThat(inquiry.balanceAmount()).isEqualTo(7_000);
         assertThat(inquiry.cancels().get(0).canceledAt().toString()).isEqualTo("2026-12-30T14:59:59Z");
         assertThat(TossPgClient.mapInquiry(null).kind()).isEqualTo(PgCancelInquiry.Kind.UNKNOWN);
-        assertThat(TossPgClient.mapInquiry(new TossPgClient.TossPayment("ABORTED", null, 1L, 0L, null, null)).kind())
+        assertThat(TossPgClient.mapInquiry(new TossPgClient.TossPayment("ABORTED", null, 1L, 0L, null, null, null)).kind())
                 .isEqualTo(PgCancelInquiry.Kind.UNKNOWN);
     }
 

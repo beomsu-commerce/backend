@@ -31,8 +31,8 @@ import java.util.List;
  *
  * <p><b>왜 PG를 먼저 부르고 나중에 기록하나</b> — 반대 순서(기록 먼저)면 PG 취소가 실패했을 때
  * 우리만 취소로 남는다. PG 취소는 취소 건 단위 멱등키로 보호되므로, Phase 3이
- * 실패해 재시도해도 두 번 취소되지 않고 "이미 취소됨" 응답이 성공으로 흡수된다. 그래서
- * <b>바깥을 먼저 확정하고 우리 기록을 맞추는</b> 순서가 안전하다.
+ * 실패해도 같은 금액을 다시 보내면 PG가 첫 응답을 재생해 두 번 취소되지 않는다. 다만 PG는 금액을 비교하지 않으므로
+ * 반영 전에 응답의 금액을 요청과 대조한다(ADR-096).
  *
  * <p>별도 빈으로 둔 이유: 비트랜잭션 오케스트레이터가 이 메서드들을 프록시로 호출해야
  * {@code @Transactional}이 실제 경계가 된다(자기호출이면 우회된다).
@@ -68,7 +68,8 @@ public class PaymentCancelTx {
      * 같은 키로 같은 결제를 다시 집는다.
      *
      * <p>{@code cancelSeq}는 몇 번째 <b>고객</b> 취소인가다(강제 취소는 세지 않는다). 실패한 취소는 순번을 소비하지
-     * 않으므로 재시도는 같은 순번을 다시 계산하고(멱등), 같은 금액의 서로 다른 부분취소는 순번이 갈린다.
+     * 않으므로 재시도는 같은 순번을 다시 계산한다(멱등). 앞 취소가 반영되기 전에 온 다른 취소도 같은 순번이라,
+     * 반영 단계가 금액과 순번으로 거른다(ADR-096).
      */
     /**
      * 취소 대상.
@@ -80,7 +81,12 @@ public class PaymentCancelTx {
     /** {@link #apply} 의 결과. 거절을 예외로 던지면 보상 실행기의 바깥 트랜잭션이 롤백된다(#572). */
     public enum ApplyResult {
         APPLIED,
+        /** 이 순번은 다른 호출이 이미 반영했다. 이번 요청의 성공이 아니다(ADR-096) */
         ALREADY_APPLIED,
+        /** PG 응답에서 취소 금액을 확정할 수 없다 */
+        AMOUNT_UNKNOWN,
+        /** PG 응답의 금액이 요청과 다르다. 앞 취소의 응답이 재생된 것이다 */
+        AMOUNT_DIFFERS,
         /** 강제 취소가 진행 중이라 "이미 취소됨"을 반영하지 않았다 */
         IN_PROGRESS,
         /** 장부가 이미 전액 취소라 "이미 취소됨"으로 더 반영할 것이 없다 */
@@ -188,9 +194,10 @@ public class PaymentCancelTx {
     /**
      * Phase 3 — PG 취소 성공을 결제에 반영(짧은 tx)하고 취소 이벤트를 발행한다.
      *
-     * <p><b>멱등은 상태가 아니라 취소 순번으로 판정한다.</b> 상태로 보면 부분취소가 막히지 않는다 —
+     * <p><b>중복 반영은 상태가 아니라 취소 순번으로 막는다.</b> 상태로 보면 부분취소가 막히지 않는다 —
      * {@code PARTIAL_CANCELED}는 여전히 취소 가능한 상태라 재진입이 그대로 통과해 잔액이 한 번 더
      * 깎인다. 이 결제에 N번째 고객 취소가 이미 반영됐는지를 직접 물으면 전액·부분이 같은 규칙으로 닫힌다.
+     * 순번은 요청마다 새로 계산하므로, 이미 반영돼 있다면 다른 호출이 같은 순번을 먼저 쓴 것이다.
      *
      * <p>결제를 잠그고 읽는다. 강제 취소와 겹칠 때 PG 성공 뒤 낙관적 락 충돌로 기록을 잃지 않게 한다.
      */
@@ -202,7 +209,7 @@ public class PaymentCancelTx {
                         "취소를 반영할 결제를 찾을 수 없습니다."));
         paymentRepository.lockForUpdate(payment);
         if (payment.isCustomerCancelApplied(cancelSeq)) {
-            return ApplyResult.ALREADY_APPLIED; // 재시도가 멱등하게 끝난다
+            return ApplyResult.ALREADY_APPLIED;
         }
         // "이미 취소됨"은 PG 잔액이 0이라는 뜻일 뿐 이번 금액을 취소했다는 뜻이 아니다. 장부 잔액 전부일 때만 반영한다
         if (result.alreadyCanceled()) {
@@ -216,6 +223,13 @@ public class PaymentCancelTx {
             if (cancelAmount.minorUnit() != payment.getBalanceAmount()) {
                 return ApplyResult.STATE_MISMATCH;
             }
+        } else if (result.canceledAmount() == null) {
+            log.warn("PG 취소 응답에 금액이 없어 반영하지 않음 paymentId={} amount={}", payment.getId(), cancelAmount.minorUnit());
+            return ApplyResult.AMOUNT_UNKNOWN;
+        } else if (result.canceledAmount() != cancelAmount.minorUnit()) {
+            log.warn("PG 취소 금액이 요청과 달라 반영하지 않음 paymentId={} amount={} pgAmount={}",
+                    payment.getId(), cancelAmount.minorUnit(), result.canceledAmount());
+            return ApplyResult.AMOUNT_DIFFERS;
         }
         if (!CANCELABLE.contains(payment.getStatus()) || cancelAmount.minorUnit() > payment.getBalanceAmount()) {
             log.error("PG 취소는 성공했으나 장부에 반영할 수 없음 paymentId={} status={} balance={} amount={}",

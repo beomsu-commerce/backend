@@ -74,7 +74,7 @@ class CircuitSplitExperimentTest {
 
         @Override
         public PgCancelResult cancel(PgCancelCommand command) {
-            return new PgCancelResult("tx");
+            return new PgCancelResult("tx", command.cancelAmount());
         }
 
         @Override
