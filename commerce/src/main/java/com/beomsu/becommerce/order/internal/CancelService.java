@@ -151,7 +151,12 @@ public class CancelService {
         try {
             return settle(orderNo, plan);
         } catch (RuntimeException e) {
-            recordedAfter(orderNo, ref, e).ifPresent(row -> noteFailure(row.getId(), e));
+            // 행을 찾지 못해도 202 다. 행은 SETTLING 으로 남아 배치가 집는다
+            try {
+                cancelTx.findRecorded(orderNo, ref.requestKey()).ifPresent(row -> noteFailure(row.getId(), e));
+            } catch (RuntimeException lookup) {
+                log.warn("정산이 남은 취소를 조회하지 못함 orderNo={} kind={}", orderNo, kind(lookup), lookup);
+            }
             throw pending(orderNo, e);
         }
     }
