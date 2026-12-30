@@ -39,7 +39,7 @@ class StockCheckAdminController {
     @PostMapping("/{id}/decide")
     StockCheckService.DecisionResult decide(@PathVariable long id, @RequestBody DecisionBody body, Principal caller) {
         String who = caller.getName();
-        audit.info("재고 확인 결정 요청 by={} stockCheckId={} decision={}", who, id, body.decision());
+        audit.info("재고 확인 결정 요청 by={} stockCheckId={} decision={}", who, id, loggable(body.decision()));
         try {
             StockCheckService.DecisionResult result = service.decide(id, body.decision(), who);
             audit.info("재고 확인 결정 결과 by={} stockCheckId={} status={} restored={}",
@@ -49,6 +49,11 @@ class StockCheckAdminController {
             audit.info("재고 확인 결정 결과 by={} stockCheckId={} code={}", who, id, e.code());
             throw e;
         }
+    }
+
+    /** 감사 로그에는 검사한 값만 남긴다. */
+    private static String loggable(String decision) {
+        return "RESTORED".equals(decision) || "NOT_RETURNED".equals(decision) ? decision : "INVALID";
     }
 
     record DecisionBody(String decision) {
