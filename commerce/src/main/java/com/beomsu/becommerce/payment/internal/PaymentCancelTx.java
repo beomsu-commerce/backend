@@ -209,8 +209,9 @@ public class PaymentCancelTx {
      * 순번은 요청마다 새로 계산하므로, 이미 반영돼 있다면 다른 호출이 같은 순번을 먼저 쓴 것이다.
      *
      * <p>결제를 잠그고 읽는다. 강제 취소와 겹칠 때 PG 성공 뒤 낙관적 락 충돌로 기록을 잃지 않게 한다.
+     *
+     * <p>{@code hook.applied()} 는 모든 거절 판정을 지나 반영이 정해진 뒤에만 부른다.
      */
-    /** {@code hook.applied()} 는 모든 거절 판정을 지나 반영이 정해진 뒤에만 부른다. */
     @Transactional
     public ApplyResult apply(String paymentKey, int cancelSeq, Money cancelAmount, String reason,
                              PgCancelResult result, CustomerCancelHook hook) {
