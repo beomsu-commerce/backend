@@ -1,7 +1,9 @@
 package com.beomsu.becommerce.order.internal;
 
 import com.beomsu.becommerce.order.idempotency.IdempotencyException;
+import com.beomsu.becommerce.payment.CancelNotRecordedException;
 import com.beomsu.becommerce.payment.CustomerCancelHook;
+import com.beomsu.becommerce.payment.PaymentException;
 import com.beomsu.becommerce.payment.PaymentService;
 import com.beomsu.becommerce.shared.DeadlockRetry;
 import com.beomsu.becommerce.shared.DomainException;
@@ -16,6 +18,7 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -28,6 +31,9 @@ import java.util.function.Supplier;
  *
  * <p>전액 취소일 때만 재고를 복원하고 주문을 CANCELED로 전이한다. 부분취소는 금액 단위라 수량 단위
  * 재고에 매핑되지 않으므로 재고를 복원하지 않고 주문 상태도 PAID로 유지한다.
+ *
+ * <p>카드 몫이 있으면 PG 에 보내기 전에 행을 남긴다. 결과를 모르면 그 행을 PG 조회로 확정한다({@link CancelLookup},
+ * ADR-099).
  *
  * <p><b>취소 사가</b>: {@code cancel}은 계획({@link CancelTx#plan}, tx) → 카드 취소(PG 호출, <b>tx 밖</b>)
  * → 정산({@link CancelTx#settle}, tx) 3단계다. 승인 경로({@code CheckoutService})와 같은 구조로,
@@ -46,7 +52,15 @@ public class CancelService {
     private static final Predicate<RuntimeException> SETTLE_RETRYABLE =
             e -> e instanceof CannotAcquireLockException || e instanceof OptimisticLockingFailureException;
 
+    /** 보내지 않았거나 PG 가 거절을 확정한 실패. 이때만 보내기 전 행을 지운다(ADR-099). */
+    private static final Set<String> NOT_SENT =
+            Set.of("CANCEL_CIRCUIT_OPEN", "CANCEL_CONNECT_FAILED", "CANCEL_NOT_RETRYABLE");
+
+    /** 조회가 이만큼 이어서 실패하면 회차를 멈춘다. PG 가 넓게 장애일 때 쌓인 건수만큼 두드리지 않는다. */
+    private static final int MAX_LOOKUP_FAILURES = 3;
+
     private final CancelTx cancelTx;
+    private final CancelLookup lookup;
     private final PaymentService paymentService;
     private final MeterRegistry meterRegistry;
     /** 줄 취소로 쿠폰 문턱이 깨질 때 할인을 유지할지 회수할지(ADR-089). 기본은 유지. */
@@ -60,6 +74,7 @@ public class CancelService {
     CancelService(CancelTx cancelTx, PaymentService paymentService, MeterRegistry meterRegistry,
                   @Value("${app.coupon.below-minimum-on-line-cancel:keep}") String belowMinimumPolicy) {
         this.cancelTx = cancelTx;
+        this.lookup = new CancelLookup(cancelTx, paymentService);
         this.paymentService = paymentService;
         this.meterRegistry = meterRegistry;
         this.belowMinimumPolicy = LineCancelCalculator.BelowMinimumPolicy.valueOf(
@@ -110,6 +125,47 @@ public class CancelService {
         }
     }
 
+    /** 결과를 모르는 취소를 하나씩 조회해 확정하고, 환불됐으면 정산까지 마친다. 배치가 부른다. */
+    public void checkUnknownOutcomes(int limit) {
+        int failures = 0;
+        for (long cancelId : cancelTx.dueUnknown(limit)) {
+            try {
+                CancelLookup.Result result = lookup.check(cancelId, false);
+                if (result.checked() == CancelLookup.Checked.CIRCUIT_OPEN) {
+                    log.warn("PG 조회 서킷이 열려 이번 회차를 끝냄");
+                    return;
+                }
+                if (result.checked() == CancelLookup.Checked.LOOKUP_FAILED) {
+                    if (++failures >= MAX_LOOKUP_FAILURES) {
+                        log.warn("PG 조회가 이어서 실패해 이번 회차를 멈춤 failures={}", failures);
+                        return;
+                    }
+                    continue;
+                }
+                failures = 0;
+                if (result.checked() == CancelLookup.Checked.REFUNDED) {
+                    finish(result.orderNo(), cancelId);
+                }
+            } catch (RuntimeException e) {
+                log.warn("결과를 모르는 취소를 확정하지 못함 cancelId={} kind={}", cancelId, kind(e), e);
+            }
+        }
+    }
+
+    /** 사람의 「환불됨」(ADR-099). 정산을 마치지 못해도 확정은 남고 배치가 잇는다. */
+    void confirmRefunded(long cancelId, String orderNo, String transactionKey, String admin, String reason) {
+        lookup.confirmRefunded(cancelId, transactionKey, admin, reason);
+        try {
+            finish(orderNo, cancelId);
+        } catch (RuntimeException e) {
+            log.warn("확정한 취소의 정산이 남음 cancelId={} orderNo={} kind={}", cancelId, orderNo, kind(e), e);
+        }
+    }
+
+    void confirmNotRefunded(long cancelId, Long confirmedPgBalance, String admin, String reason) {
+        lookup.confirmNotRefunded(cancelId, confirmedPgBalance, admin, reason);
+    }
+
     private CancelResult run(String orderNo, long userId, String reason, CancelRequestRef ref,
                              Supplier<CancelTx.Plan> planner) {
         CancelTx.Prior prior = cancelTx.findPrior(orderNo, userId, ref.requestKey());
@@ -128,13 +184,19 @@ public class CancelService {
         }
 
         CancelTx.Plan plan = null;
+        Sending sending = new Sending();
         try {
             plan = planner.get().forRequest(ref);
             if (plan.alloc().fromCard() == 0) {
                 return settle(orderNo, plan);
             }
-            paymentService.cancelByOrderNo(orderNo, Money.krw(plan.alloc().fromCard()), reason, hook(orderNo, plan));
+            paymentService.cancelByOrderNo(orderNo, Money.krw(plan.alloc().fromCard()), reason,
+                    hook(orderNo, plan, reason, sending));
         } catch (RuntimeException e) {
+            // 내 행을 남긴 뒤의 실패는 첫 전송의 실패다. 다시 온 요청의 답과 섞지 않는다(ADR-099)
+            if (sending.cancelId != null) {
+                return sendFailed(orderNo, ref, sending.cancelId, e);
+            }
             // 처리권을 넘겨받은 요청은 앞 요청이 늦게 반영한 뒤에 거절될 수 있다. 내 키의 행이 있으면 그 행으로 답한다
             Optional<CustomerCancel> own = recordedAfter(orderNo, ref, e);
             if (own.isPresent()) {
@@ -161,6 +223,65 @@ public class CancelService {
         }
     }
 
+    /**
+     * 보내기 전 행을 남긴 뒤의 실패. 확실히 보내지 않았으면 행을 지우고, 나머지는 결과 모름으로 남긴다. 방금 결과를 모르게
+     * 된 요청이 스스로 PG 를 조회하지 않는다.
+     */
+    private CancelResult sendFailed(String orderNo, CancelRequestRef ref, long cancelId, RuntimeException failure) {
+        String code = kind(failure);
+        if (NOT_SENT.contains(code)) {
+            try {
+                cancelTx.discardSending(orderNo, cancelId);
+            } catch (RuntimeException e) {
+                log.warn("보내지 않은 취소의 행을 지우지 못함 cancelId={}. 임대가 지나면 조회가 닫는다", cancelId, e);
+            }
+            throw failure;
+        }
+        try {
+            cancelTx.markUnknown(cancelId, code, failure instanceof CancelNotRecordedException unrecorded
+                    ? unrecorded.pgTransactionKey() : null);
+        } catch (RuntimeException e) {
+            log.warn("결과 모름을 적지 못함 cancelId={}. 임대가 지나면 조회가 확정한다", cancelId, e);
+        }
+        CustomerCancel row = recordedAfter(orderNo, ref, failure).orElse(null);
+        if (row != null && !row.getStatus().unresolved() && row.getStatus() != CustomerCancelStatus.NOT_CANCELED) {
+            // 반영이 실제로는 커밋됐거나 그사이 확정됐다
+            return answer(row, ref);
+        }
+        if (failure instanceof CancelNotRecordedException) {
+            throw pending(orderNo, failure);
+        }
+        // 행이 결과 모름으로 남으면 고객의 답은 까닭과 상관없이 하나다. 까닭은 행에만 남는다
+        log.warn("고객 취소의 결과를 모름 orderNo={} cancelId={} kind={}", orderNo, cancelId, code, failure);
+        throw checking();
+    }
+
+    /** 환불이 확정된 답(202)과 섞이지 않게 「확인 중」이라고만 답한다(ADR-099). */
+    private static PaymentException checking() {
+        return new PaymentException("CANCEL_OUTCOME_UNKNOWN",
+                "환불됐는지 확인 중입니다. 아직 환불된 것이 아닐 수 있습니다. 새로 취소하지 말고 잠시 뒤 주문을 조회해 주세요.");
+    }
+
+    /** 같은 키의 요청이 다시 왔고 결과가 정해지지 않았다. 배치와 같은 조회를 한 번 한다. 취소는 다시 보내지 않는다. */
+    private CancelResult checkAgain(CustomerCancel recorded, CancelRequestRef ref) {
+        try {
+            lookup.check(recorded.getId(), true);
+        } catch (RuntimeException e) {
+            log.warn("다시 온 요청의 조회를 마치지 못함 cancelId={} kind={}", recorded.getId(), kind(e), e);
+        }
+        // 보내기 전에 실패한 첫 요청이 그사이 행을 지웠을 수 있다
+        CustomerCancel row = cancelTx.findRecorded(recorded.getOrderNo(), ref.requestKey())
+                .orElseThrow(CancelService::checking);
+        if (!row.getStatus().unresolved()) {
+            return answer(row, ref);
+        }
+        // PG 가 취소했다고 답했던 것은 「환불됨, 처리 중」이다
+        if (CancelNotRecordedException.CODE.equals(row.getUnknownReason())) {
+            throw new CancelPendingException(false);
+        }
+        throw checking();
+    }
+
     /** 같은 키의 행이 이미 있는 요청의 답. */
     private CancelResult answer(CustomerCancel recorded, CancelRequestRef ref) {
         if (!ref.sameContent(recorded)) {
@@ -176,6 +297,9 @@ public class CancelService {
                     throw pending(recorded.getOrderNo(), e);
                 }
             }
+            case NOT_CANCELED -> throw new OrderException("CANCEL_NOT_PERFORMED",
+                    "이 취소는 환불되지 않았습니다. 새 요청으로 다시 취소해 주세요.");
+            case SENDING, OUTCOME_UNKNOWN -> checkAgain(recorded, ref);
         };
     }
 
@@ -208,16 +332,24 @@ public class CancelService {
         meterRegistry.counter("cancel.deadlock.retry", "step", "settle").increment();
     }
 
-    private CustomerCancelHook hook(String orderNo, CancelTx.Plan plan) {
+    /** 첫 전송이 남긴 행. */
+    private static final class Sending {
+        private Long cancelId;
+    }
+
+    private CustomerCancelHook hook(String orderNo, CancelTx.Plan plan, String reason, Sending sending) {
         return new CustomerCancelHook() {
             @Override
-            public void beforeSend(int cancelSeq) {
+            public SendSlip beforeSend(Long paymentId, int cancelSeq) {
                 cancelTx.checkBeforeSend(orderNo, plan, cancelSeq);
+                CancelTx.Sent sent = cancelTx.recordSending(orderNo, plan, paymentId, cancelSeq, reason);
+                sending.cancelId = sent.cancelId();
+                return new SendSlip(sent.pgReason(), sent.leaseUntil());
             }
 
             @Override
-            public void applied() {
-                cancelTx.recordApplied(orderNo, plan);
+            public void applied(String transactionKey) {
+                cancelTx.recordApplied(sending.cancelId, transactionKey);
             }
         };
     }

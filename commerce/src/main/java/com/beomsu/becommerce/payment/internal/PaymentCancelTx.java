@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 취소 사가의 <b>트랜잭션 경계</b> — 대상 확정(Phase 1)과 결과 반영(Phase 3)을 각각 짧은 트랜잭션으로
@@ -75,9 +76,24 @@ public class PaymentCancelTx {
     /**
      * 취소 대상.
      *
-     * <p>{@code provider}는 이 결제를 승인한 PG다. 취소를 그리로 보내야 한다.
+     * <p>{@code provider}는 이 결제를 승인한 PG다. 취소를 그리로 보내야 한다. {@code slip} 은 고객 취소의 확인이 돌려준
+     * 값이고, 남길 것이 없는 취소는 null 이다.
      */
-    public record CancelTarget(String paymentKey, int cancelSeq, String provider) {}
+    public record CancelTarget(String paymentKey, int cancelSeq, String provider, CustomerCancelHook.SendSlip slip) {
+
+        public CancelTarget(String paymentKey, int cancelSeq, String provider) {
+            this(paymentKey, cancelSeq, provider, null);
+        }
+    }
+
+    /** PG 취소 조회에 쓸 값과, 장부가 이미 쓴 거래키를 거르는 데 쓰는 이력 사유. */
+    public record InquiryTarget(String paymentKey, String provider, List<String> historyReasons) {
+
+        public boolean used(String transactionKey) {
+            return transactionKey != null
+                    && historyReasons.stream().anyMatch(r -> r != null && r.endsWith(PG_KEY_MARK + transactionKey));
+        }
+    }
 
     /** {@link #apply} 의 결과. 거절을 예외로 던지면 보상 실행기의 바깥 트랜잭션이 롤백된다(#572). */
     public enum ApplyResult {
@@ -110,14 +126,17 @@ public class PaymentCancelTx {
         return resolveByOrderNo(orderNo, cancelAmount, CustomerCancelHook.NONE);
     }
 
-    /** 순번을 정한 <b>뒤에</b> 고객 취소의 확인을 부른다. 순서가 바뀌면 안 된다(ADR-098). */
-    @Transactional(readOnly = true, noRollbackFor = PaymentException.class)
+    /**
+     * 순번을 정한 <b>뒤에</b> 고객 취소의 확인을 부른다. 순서가 바뀌면 안 된다(ADR-098). 확인이 「보내는 중」인 행을 남기므로
+     * 읽기 전용이 아니다(ADR-099). 결제는 잠그지 않는다.
+     */
+    @Transactional(noRollbackFor = PaymentException.class)
     public CancelTarget resolveByOrderNo(String orderNo, Money cancelAmount, CustomerCancelHook hook) {
         Payment payment = paymentRepository.findFirstByOrderNoAndStatusIn(orderNo, CANCELABLE)
                 .orElseThrow(() -> notCancelable(orderNo));
         CancelTarget target = target(payment, cancelAmount);
-        hook.beforeSend(target.cancelSeq());
-        return target;
+        CustomerCancelHook.SendSlip slip = hook.beforeSend(payment.getId(), target.cancelSeq());
+        return new CancelTarget(target.paymentKey(), target.cancelSeq(), target.provider(), slip);
     }
 
     /**
@@ -215,6 +234,45 @@ public class PaymentCancelTx {
     @Transactional
     public ApplyResult apply(String paymentKey, int cancelSeq, Money cancelAmount, String reason,
                              PgCancelResult result, CustomerCancelHook hook) {
+        // canceledAt은 <지금>이 맞다 — 취소가 방금 일어났다. 소비 쪽 시계를 쓰면 아웃박스 지연만큼 거래일이 밀린다(ADR-013)
+        return applyAt(paymentKey, cancelSeq, cancelAmount, reason, result, null, hook);
+    }
+
+    /**
+     * 조회로 확정한 취소의 반영(ADR-099). 판정은 {@link #apply} 와 같고, 취소 시각은 PG 가 적은 것을 쓴다. 부른 쪽이 결제를
+     * 먼저 잠근 트랜잭션에 참여한다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public ApplyResult applyLookedUp(long paymentId, int cancelSeq, Money cancelAmount, String reason,
+                                     String transactionKey, Instant canceledAt, CustomerCancelHook hook) {
+        Payment payment = locked(paymentId);
+        return applyAt(payment.getPaymentKey(), cancelSeq, cancelAmount, reason,
+                new PgCancelResult(transactionKey, cancelAmount.minorUnit()), canceledAt, hook);
+    }
+
+    /** 결제를 잠그고 장부 잔액을 읽는다. 조회 결과를 쓰는 트랜잭션이 취소 행보다 먼저 부른다(ADR-099). */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long lockBalance(long paymentId) {
+        return locked(paymentId).getBalanceAmount();
+    }
+
+    @Transactional(readOnly = true)
+    public InquiryTarget inquiryTarget(long paymentId) {
+        Payment payment = paymentRepository.findById(paymentId)
+                .orElseThrow(() -> new PaymentException("PAYMENT_NOT_FOUND", "결제를 찾을 수 없습니다: " + paymentId));
+        return new InquiryTarget(payment.getPaymentKey(), payment.getPgProvider(),
+                payment.getHistories().stream().map(PaymentHistory::getReason).filter(Objects::nonNull).toList());
+    }
+
+    private Payment locked(long paymentId) {
+        Payment payment = paymentRepository.findById(paymentId)
+                .orElseThrow(() -> new PaymentException("PAYMENT_NOT_FOUND", "결제를 찾을 수 없습니다: " + paymentId));
+        paymentRepository.lockForUpdate(payment);
+        return payment;
+    }
+
+    private ApplyResult applyAt(String paymentKey, int cancelSeq, Money cancelAmount, String reason,
+                                PgCancelResult result, Instant canceledAt, CustomerCancelHook hook) {
         Payment payment = paymentRepository.findByPaymentKey(paymentKey)
                 .orElseThrow(() -> new PaymentException("PAYMENT_NOT_FOUND",
                         "취소를 반영할 결제를 찾을 수 없습니다."));
@@ -248,9 +306,8 @@ public class PaymentCancelTx {
             return ApplyResult.STATE_MISMATCH;
         }
         payment.cancel(cancelAmount, TriggeredBy.USER, auditReason(reason, result.transactionKey()));
-        // canceledAt은 <지금>이 맞다 — 취소가 방금 일어났다. 소비 쪽 시계를 쓰면 아웃박스 지연만큼 거래일이 밀린다(ADR-013)
-        publishCanceled(payment, cancelAmount, AppClock.now());
-        hook.applied();
+        publishCanceled(payment, cancelAmount, canceledAt != null ? canceledAt : AppClock.now());
+        hook.applied(result.transactionKey());
         return ApplyResult.APPLIED;
     }
 

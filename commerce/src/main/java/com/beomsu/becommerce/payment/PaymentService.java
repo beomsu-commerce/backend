@@ -13,6 +13,7 @@ import java.time.Instant;
 import com.beomsu.becommerce.payment.StuckPaymentInfo;
 import com.beomsu.becommerce.payment.pg.PgApproveCommand;
 import com.beomsu.becommerce.payment.pg.PgApproveResult;
+import com.beomsu.becommerce.payment.pg.PgCancelInquiry;
 import com.beomsu.becommerce.payment.pg.PgCancelCommand;
 import com.beomsu.becommerce.payment.pg.PgCancelResult;
 import com.beomsu.becommerce.payment.pg.PgClient;
@@ -28,10 +29,13 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
  * 결제 애플리케이션 서비스 — payment 모듈의 공개 진입점.
@@ -46,6 +50,9 @@ public class PaymentService {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
 
+    /** 강제 취소가 PG 사유 끝에 붙이는 표식(ADR-095). */
+    private static final Pattern FORCE_CANCEL_MARKER = Pattern.compile("\\[FC-\\d+-[0-9a-f]+]$");
+
     private final PaymentRepository paymentRepository;
     private final PgClient pgClient;
     private final PaymentCancelTx cancelTx;
@@ -59,6 +66,15 @@ public class PaymentService {
      */
     @Value("${payment.deadline-check.enabled:true}")
     private boolean deadlineCheckEnabled = true;
+
+    /** 고객 취소를 보낼지 정할 때 쓰는 PG 시간 제한. 강제 취소와 같은 설정과 여유를 쓴다. */
+    @Value("${payment.toss.connect-timeout:2s}")
+    private Duration cancelConnectTimeout = Duration.ofSeconds(2);
+
+    @Value("${payment.toss.read-timeout:60s}")
+    private Duration cancelReadTimeout = Duration.ofSeconds(60);
+
+    private static final Duration CANCEL_SEND_MARGIN = Duration.ofSeconds(10);
 
     /**
      * 승인 1단계 — 결제를 IN_PROGRESS로 적재한다(예약). PG 콜 <b>전</b>에 짧은 트랜잭션으로 커밋된다.
@@ -286,13 +302,54 @@ public class PaymentService {
                 .orElse(0);
     }
 
+    /**
+     * 결제의 PG 취소 내역(ADR-099). 조회는 트랜잭션 밖에서 한다.
+     *
+     * @return PG 가 읽을 수 있는 답을 주지 않았으면(404, 빈 응답, 모르는 상태, 조회 미지원) empty. 조회 실패는 예외
+     */
+    public Optional<PgCancelHistory> lookupCancels(long paymentId) {
+        PaymentCancelTx.InquiryTarget target = cancelTx.inquiryTarget(paymentId);
+        PgCancelInquiry inquiry = pgClient.lookupCancellation(target.paymentKey(), target.provider());
+        if (inquiry == null || inquiry.kind() != PgCancelInquiry.Kind.FOUND) {
+            return Optional.empty();
+        }
+        return Optional.of(new PgCancelHistory(inquiry.balanceAmount(), inquiry.cancels().stream()
+                .map(c -> new PgCancelHistory.Cancel(c.transactionKey(), c.amount(), c.status(), c.reason(),
+                        c.canceledAt(), target.used(c.transactionKey()),
+                        c.reason() != null && FORCE_CANCEL_MARKER.matcher(c.reason()).find()))
+                .toList()));
+    }
+
+    /** 결제를 잠그고 장부의 카드 잔액을 읽는다. 조회 결과를 쓰는 order 의 트랜잭션이 취소 행을 잠그기 전에 부른다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long lockCardBalance(long paymentId) {
+        return cancelTx.lockBalance(paymentId);
+    }
+
+    /**
+     * 조회로 확인한 고객 취소를 장부에 반영한다(ADR-099). 판정은 PG 응답을 받았을 때와 같다.
+     *
+     * @return 반영했으면 true. 순번이 이미 쓰였거나 잔액이나 상태가 맞지 않으면 false
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean applyLookedUpCancel(long paymentId, int cancelSeq, Money amount, String reason,
+                                       String transactionKey, Instant canceledAt, CustomerCancelHook hook) {
+        return cancelTx.applyLookedUp(paymentId, cancelSeq, amount, reason, transactionKey, canceledAt, hook)
+                == PaymentCancelTx.ApplyResult.APPLIED;
+    }
+
     private void send(PaymentCancelTx.CancelTarget target, Money cancelAmount, String reason,
                       CustomerCancelHook hook) {
+        CustomerCancelHook.SendSlip slip = target.slip();
+        if (slip != null && Duration.between(AppClock.now(), slip.leaseUntil())
+                .compareTo(cancelConnectTimeout.plus(cancelReadTimeout).plus(CANCEL_SEND_MARGIN)) <= 0) {
+            throw new PaymentException("CANCEL_CONNECT_FAILED", "남은 처리 시간이 모자라 취소를 보내지 않았습니다.");
+        }
         PgCancelResult result;
         try {
             result = pgClient.cancel(new PgCancelCommand(
-                    target.paymentKey(), cancelAmount.minorUnit(), reason, target.cancelSeq(),
-                    target.provider()));
+                    target.paymentKey(), cancelAmount.minorUnit(), slip != null ? slip.pgReason() : reason,
+                    target.cancelSeq(), target.provider()));
         } catch (RuntimeException e) {
             // PG 예외를 모듈 밖으로 새게 두지 않는다. 호출자(보상 실행기)는 코드로 결과를 나눈다
             throw CancelFailures.classify(e);
@@ -300,10 +357,25 @@ public class PaymentService {
         // 반영 단계는 거절을 값으로 돌려준다. 여기는 트랜잭션 밖이라 던져도 바깥 트랜잭션에 표시가 남지 않는다
         // 교착, 잠금 대기 초과, 버전 충돌로 롤백되면 같은 PG 결과로 반영만 다시 한다. 순번으로 한 번만 반영된다(#597).
         // 놓치면 정산할 취소의 행도 남지 않는다(ADR-098)
-        PaymentCancelTx.ApplyResult applied = DeadlockRetry.run(
-                () -> cancelTx.apply(target.paymentKey(), target.cancelSeq(), cancelAmount, reason, result, hook),
-                e -> e instanceof PessimisticLockingFailureException || e instanceof OptimisticLockingFailureException,
-                () -> meterRegistry.counter("cancel.deadlock.retry", "step", "ledger").increment());
+        PaymentCancelTx.ApplyResult applied;
+        try {
+            applied = DeadlockRetry.run(
+                    () -> cancelTx.apply(target.paymentKey(), target.cancelSeq(), cancelAmount, reason, result, hook),
+                    e -> e instanceof PessimisticLockingFailureException || e instanceof OptimisticLockingFailureException,
+                    () -> meterRegistry.counter("cancel.deadlock.retry", "step", "ledger").increment());
+        } catch (RuntimeException e) {
+            if (hook == CustomerCancelHook.NONE) {
+                throw e;
+            }
+            // PG 가 이 금액을 취소했다고 답한 경우만 「환불됐다」고 알린다. 그 밖에는 결과를 모르는 것이다
+            log.error("PG 취소 뒤 장부 반영을 커밋하지 못함 amount={} kind={}", cancelAmount.minorUnit(),
+                    e.getClass().getSimpleName(), e);
+            if (!result.alreadyCanceled() && result.canceledAmount() != null
+                    && result.canceledAmount() == cancelAmount.minorUnit()) {
+                throw new CancelNotRecordedException(result.transactionKey(), e);
+            }
+            throw new PaymentException("CANCEL_OUTCOME_UNKNOWN", "PG 취소 결과를 장부에 반영하지 못했습니다.");
+        }
         if (applied == PaymentCancelTx.ApplyResult.ALREADY_APPLIED) {
             throw new PaymentException("CANCEL_IN_PROGRESS", "같은 결제의 다른 취소가 먼저 끝났습니다. 주문을 다시 조회하세요.");
         }
@@ -312,10 +384,10 @@ public class PaymentService {
                     "PG 응답에서 취소 금액을 확인하지 못했습니다. 취소가 됐을 수 있습니다.");
         }
         if (applied == PaymentCancelTx.ApplyResult.AMOUNT_DIFFERS) {
+            // 고객 취소는 order 가 안내 문구를 바꿔 답한다(ADR-099). 이 문구는 운영자와 보상 태스크가 본다
             throw new PaymentException("PREVIOUS_CANCEL_UNRESOLVED",
-                    ("결과가 확인되지 않은 앞 취소의 응답이 돌아와 이번 취소는 반영하지 않았습니다. "
-                            + "앞 취소의 카드 환불분은 %d원입니다. 카드 환불분이 이 금액이 되도록 다시 요청하세요. "
-                            + "포인트나 월렛이 먼저 환불되므로 총액은 이보다 클 수 있습니다.").formatted(result.canceledAmount()));
+                    "결과가 확인되지 않은 앞 취소의 응답이 돌아와 이번 취소는 반영하지 않았습니다. 앞 취소의 카드 환불분은 %d원입니다."
+                            .formatted(result.canceledAmount()));
         }
         if (applied == PaymentCancelTx.ApplyResult.IN_PROGRESS) {
             throw new PaymentException("CANCEL_IN_PROGRESS", "이 결제의 강제취소가 진행 중이라 취소를 반영하지 않았습니다.");
