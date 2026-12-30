@@ -7,6 +7,20 @@
 > 이 파일은 2026-09-20에 만들었다. 그 이전 릴리스는 GitHub Releases에만 있고 여기로 옮기지 않았다
 > (커밋 로그와 ADR이 그 시기의 기록이다). 여기서부터는 릴리스마다 아래에 한 절씩 더한다.
 
+## Unreleased — 고객 취소가 PG의 취소 금액을 확인한 뒤 성공으로 답한다 (#590)
+
+### 변경
+
+- PG 응답의 취소 금액이 요청과 다르면 반영하지 않고 409 `PREVIOUS_CANCEL_UNRESOLVED`. 금액이 없으면 504 `CANCEL_OUTCOME_UNKNOWN`
+- 다른 호출이 같은 순번을 먼저 반영했으면 성공 대신 409 `CANCEL_IN_PROGRESS`
+- 강제 취소는 금액이 다르거나 없는 응답을 `OUTCOME_UNKNOWN`으로 남기고 조회로 확정한다
+- 보상 태스크는 `PREVIOUS_CANCEL_UNRESOLVED`를 받으면 `FAILED`로 넘긴다
+- 토스 취소 거래키를 `cancels[]`의 끝 항목 대신 `lastTransactionKey`로 고른다
+
+### 왜
+
+[ADR-096](docs/adr/ADR-096-customer-cancel-amount-check.md)
+
 ## Unreleased — 강제 취소가 PG 호출을 트랜잭션 밖에서 한다 (#578)
 
 ### 변경

@@ -21,6 +21,7 @@ import java.time.OffsetDateTime;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * 실 토스페이먼츠 어댑터.
@@ -159,7 +160,7 @@ public class TossPgClient implements PgClient {
                             "cancelAmount", command.cancelAmount()))
                     .retrieve()
                     .body(TossPayment.class);
-            return new PgCancelResult(transactionKeyOf(resp, paymentKey));
+            return mapCancel(resp);
         } catch (HttpStatusCodeException e) {
             TossError err = parseError(e);
             TossErrorCodes.Kind kind = e.getStatusCode().is5xxServerError()
@@ -169,7 +170,7 @@ public class TossPgClient implements PgClient {
                     paymentKey, e.getStatusCode(), err.code(), kind);
             // 이미 취소돼 있으면 우리가 원하던 상태다 — 보상 재시도가 멱등하게 끝난다
             if (kind == TossErrorCodes.Kind.ALREADY_CANCELED) {
-                return new PgCancelResult("toss-already-canceled-" + paymentKey, true);
+                return new PgCancelResult("toss-already-canceled-" + paymentKey, null, true);
             }
             // 다시 보내도 답이 같은 실패는 재시도와 구분한다. 결제가 없거나(NOT_FOUND_PAYMENT)
             // 환불 기간이 지난 건(EXCEED_MAX_REFUND_DUE) 몇 번을 시도해도 결과가 같아서,
@@ -266,14 +267,23 @@ public class TossPgClient implements PgClient {
         };
     }
 
-    static String transactionKeyOf(TossPayment resp, String paymentKey) {
-        if (resp != null && resp.cancels() != null && !resp.cancels().isEmpty()) {
-            String key = resp.cancels().get(resp.cancels().size() - 1).transactionKey();
-            if (key != null) {
-                return key;
-            }
+    /**
+     * 취소 응답에서 이번 응답의 취소 건을 고른다. {@code lastTransactionKey}와 거래키가 같은 {@code cancels[]} 항목이고
+     * 배열 순서에 기대지 않는다. 키나 짝, 금액이 없거나 그 취소가 {@code DONE}이 아니면 금액을 비워 둔다(ADR-096).
+     */
+    static PgCancelResult mapCancel(TossPayment resp) {
+        String key = resp == null ? null : resp.lastTransactionKey();
+        Long amount = null;
+        if (key != null && resp.cancels() != null) {
+            amount = resp.cancels().stream()
+                    .filter(c -> key.equals(c.transactionKey())
+                            && (c.cancelStatus() == null || "DONE".equals(c.cancelStatus())))
+                    .map(TossPayment.Cancel::cancelAmount)
+                    .filter(Objects::nonNull)
+                    .findFirst()
+                    .orElse(null);
         }
-        return "toss-" + paymentKey;
+        return new PgCancelResult(key, amount);
     }
 
     TossError parseError(HttpStatusCodeException e) {
@@ -295,7 +305,7 @@ public class TossPgClient implements PgClient {
     /** 토스 Payment 응답 중 우리가 쓰는 필드. */
     @JsonIgnoreProperties(ignoreUnknown = true)
     record TossPayment(String status, String method, Long totalAmount, Long balanceAmount,
-                       List<Cancel> cancels, Card card) {
+                       List<Cancel> cancels, Card card, String lastTransactionKey) {
         @JsonIgnoreProperties(ignoreUnknown = true)
         record Cancel(String transactionKey, Long cancelAmount, String cancelReason, String cancelStatus,
                       String canceledAt) {

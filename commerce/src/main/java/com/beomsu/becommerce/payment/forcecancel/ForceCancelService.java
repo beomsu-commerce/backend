@@ -131,6 +131,14 @@ public class ForceCancelService {
             record(requestId, () -> tx.recordFailed(requestId, execution.executionNo(), why));
             throw new PaymentException("CANCEL_NOT_RETRYABLE", why);
         }
+        if (result.canceledAmount() == null || result.canceledAmount() != execution.amount()) {
+            // 무엇이 취소됐는지 이 응답으로는 알 수 없다. 조회가 표식으로 확정한다(ADR-096)
+            log.error("강제취소 PG 응답의 금액이 요청과 다름 requestId={} amount={} pgAmount={}",
+                    requestId, execution.amount(), result.canceledAmount());
+            String why = "PG 응답의 취소 금액이 요청과 다르거나 없습니다. 다시 승인하지 마세요.";
+            record(requestId, () -> tx.recordUnknown(requestId, execution.executionNo(), why));
+            throw new PaymentException("CANCEL_OUTCOME_UNKNOWN", why);
+        }
         ForceCancelTx.ApplyResult applied;
         try {
             applied = tx.applySuccess(requestId, result.transactionKey(), AppClock.now());

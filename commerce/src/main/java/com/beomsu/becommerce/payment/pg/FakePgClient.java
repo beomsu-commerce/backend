@@ -414,11 +414,11 @@ public class FakePgClient implements PgClient {
             log.info("FAKE_PG_CANCEL key={} approvedAtMs={} canceledAtMs={} sinceApproveMs={} afterCapture={}",
                     command.paymentKey(), approvedAt, now, approvedAt == null ? -1 : now - approvedAt, afterCapture);
         }
-        String transactionKey = "fake-tx-" + command.idempotencyKey();
-        cancelEntries.computeIfAbsent(command.paymentKey(), k -> new ConcurrentHashMap<>())
-                .putIfAbsent(command.idempotencyKey(), new PgCancelEntry(command.reason(), command.cancelAmount(),
-                        "DONE", AppClock.now(), transactionKey));
-        return new PgCancelResult(transactionKey);
+        // 같은 멱등키의 재요청에는 실 PG 처럼 처음 취소를 그대로 돌려준다. 금액도 처음 것이다
+        PgCancelEntry entry = cancelEntries.computeIfAbsent(command.paymentKey(), k -> new ConcurrentHashMap<>())
+                .computeIfAbsent(command.idempotencyKey(), key -> new PgCancelEntry(command.reason(),
+                        command.cancelAmount(), "DONE", AppClock.now(), "fake-tx-" + key));
+        return new PgCancelResult(entry.transactionKey(), entry.amount());
     }
 
     @Override

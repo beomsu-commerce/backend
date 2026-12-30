@@ -52,7 +52,7 @@ class CancelRoutesToApprovingPgTest {
                 // 실제 PG가 돌려주는 것. 예외가 아니라 정상 응답이다
                 throw new IllegalStateException(name + ": 그런 거래 없음 " + c.paymentKey());
             }
-            return new PgCancelResult("cancel-tx-" + name);
+            return new PgCancelResult("cancel-tx-" + name, c.cancelAmount());
         }
 
         @Override public PgQueryResult query(String k) {

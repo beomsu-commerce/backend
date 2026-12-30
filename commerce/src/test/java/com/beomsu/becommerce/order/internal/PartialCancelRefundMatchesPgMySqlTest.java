@@ -49,6 +49,9 @@ class PartialCancelRefundMatchesPgMySqlTest extends StockReservationTestSupport 
     @Autowired
     CancelService cancelService;
 
+    @Autowired
+    com.beomsu.becommerce.point.PointService pointService;
+
     private final LedgerPgStub pg = new LedgerPgStub();
     private final ExecutorService pool = Executors.newSingleThreadExecutor();
     private final long userId = user();
@@ -130,6 +133,61 @@ class PartialCancelRefundMatchesPgMySqlTest extends StockReservationTestSupport 
 
         assertThat(answered).isEqualTo(3_000);
         assertAllAgree(answered);
+    }
+
+    @Test
+    @DisplayName("응답을 잃은 뒤 다른 금액은 거절되고, 앞 금액을 다시 보내면 앞 금액만 한 번 반영된다")
+    void previousAmountResolvesLostResponse() {
+        pg.failNextCancel(LedgerPgStub.Fault.LOSE_RESPONSE);
+        assertThat(cancel(3_000)).isZero();
+        assertThat(cancel(4_000)).isZero();
+        assertThat(ledgerRefunded()).isZero();
+
+        long answered = cancel(3_000);
+
+        assertThat(answered).isEqualTo(3_000);
+        assertAllAgree(answered);
+    }
+
+    @Test
+    @DisplayName("PG 에 닿지 않은 취소 뒤의 다른 금액은 통과한다")
+    void differentAmountAfterNotSent() {
+        pg.failNextCancel(LedgerPgStub.Fault.BEFORE_SEND);
+        assertThat(cancel(3_000)).isZero();
+
+        long answered = cancel(4_000);
+
+        assertThat(answered).isEqualTo(4_000);
+        assertAllAgree(answered);
+    }
+
+    @ParameterizedTest(name = "먼저 PG 로 간 취소 {0}원, 그 사이 끝난 취소 {1}원")
+    @CsvSource({"5000, 6000", "6000, 5000", "5000, 5000"})
+    @DisplayName("포인트를 함께 쓴 주문의 겹친 취소는 포인트 환불 이력도 성공한 쪽 한 건이다")
+    void overlappingCancelsWithPoints(long slow, long fast) throws Exception {
+        pointService.earn(userId, 10_000, "seed-" + orderNo);
+        pointService.use(userId, 2_000, orderNo);
+        CountDownLatch inPg = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        pg.beforeNextCancel(() -> {
+            inPg.countDown();
+            await(release);
+        });
+        var waiting = CompletableFuture.supplyAsync(() -> cancel(slow), pool);
+        long answeredCard;
+        try {
+            assertThat(inPg.await(10, TimeUnit.SECONDS)).isTrue();
+            answeredCard = cancel(fast);
+        } finally {
+            release.countDown();
+        }
+
+        assertThat(waiting.get(30, TimeUnit.SECONDS)).as("나중에 반영하려던 쪽은 거절").isZero();
+        assertThat(answeredCard).isEqualTo(fast - 2_000);
+        assertAllAgree(answeredCard);
+        assertThat(jdbc.queryForList(
+                "select amount from point_histories where order_no = ? and type = 'REFUND'", Long.class, orderNo))
+                .containsExactly(2_000L);
     }
 
     /** @return 고객에게 성공으로 답한 카드 환불액. 거절이면 0 */

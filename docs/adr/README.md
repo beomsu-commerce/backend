@@ -29,6 +29,7 @@ PG 장애 격리, 결과 모르는 결제의 확정, 결제 정합성
 | [087](ADR-087-partial-cancel-refund-order-internal-first.md) | 복합결제 부분취소는 포인트 → 월렛 → 카드 순으로 돌려준다 | 채택 |
 | [090](ADR-090-deterministic-simulation-of-payment-saga.md) | 결제 사가는 시드로 재현되는 결정적 시뮬레이션으로 사건 순서를 섞어 검증한다 | 채택 |
 | [095](ADR-095-force-cancel-outside-transaction.md) | 강제 취소는 승인을 먼저 커밋하고 PG에 한 번만 보낸다. 결과를 모르면 조회로만 확정한다 | 채택 |
+| [096](ADR-096-customer-cancel-amount-check.md) | 고객 취소는 PG가 실제로 취소한 금액을 확인한 뒤 성공으로 답한다 | 제안 |
 | [030](ADR-030-dlt-replay-and-post-recovery-reconciliation.md) | 격리·발견·복구·검증을 따로 만든다 | 채택 |
 | [007](ADR-007-checkout-transaction-boundary.md) | 체크아웃 트랜잭션 경계: 단일 트랜잭션 → 3단계 사가로 이행 | 개정 |
 | [019](ADR-019-pci-scope-by-not-touching-cards.md) | 카드번호를 서버가 만지지 않아 카드 데이터 환경의 범위를 줄인다 | 채택 |

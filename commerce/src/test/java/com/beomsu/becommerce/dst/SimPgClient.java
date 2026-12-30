@@ -48,11 +48,14 @@ final class SimPgClient implements PgClient {
     private final Map<String, Txn> truth = new LinkedHashMap<>();
     private Consumer<String> webhookSender = key -> { };
     private int webhookSeq;
+    /** 멱등키별 첫 응답의 금액. 실 PG처럼 재요청에는 처음 금액을 돌려준다 */
+    private final Map<String, Long> cancelReplies = new LinkedHashMap<>();
 
     void attach(SimScheduler sim, Consumer<String> webhookSender) {
         this.sim = sim;
         this.webhookSender = webhookSender;
         this.truth.clear();
+        this.cancelReplies.clear();
     }
 
     Map<String, Txn> truth() {
@@ -130,7 +133,8 @@ final class SimPgClient implements PgClient {
         if (s != null) {
             s.log("pg.cancel " + command.paymentKey() + " -> CANCELED");
         }
-        return new PgCancelResult("tx-" + command.idempotencyKey());
+        return new PgCancelResult("tx-" + command.idempotencyKey(),
+                cancelReplies.computeIfAbsent(command.idempotencyKey(), key -> command.cancelAmount()));
     }
 
     @Override

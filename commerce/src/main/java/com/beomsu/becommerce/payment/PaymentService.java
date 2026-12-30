@@ -283,6 +283,18 @@ public class PaymentService {
         // 반영 단계는 거절을 값으로 돌려준다. 여기는 트랜잭션 밖이라 던져도 바깥 트랜잭션에 표시가 남지 않는다
         PaymentCancelTx.ApplyResult applied = cancelTx.apply(
                 target.paymentKey(), target.cancelSeq(), cancelAmount, reason, result);
+        if (applied == PaymentCancelTx.ApplyResult.ALREADY_APPLIED) {
+            throw new PaymentException("CANCEL_IN_PROGRESS", "같은 결제의 다른 취소가 먼저 끝났습니다. 주문을 다시 조회하세요.");
+        }
+        if (applied == PaymentCancelTx.ApplyResult.AMOUNT_UNKNOWN) {
+            throw new PaymentException("CANCEL_OUTCOME_UNKNOWN",
+                    "PG 응답에서 취소 금액을 확인하지 못했습니다. 취소가 됐을 수 있습니다.");
+        }
+        if (applied == PaymentCancelTx.ApplyResult.AMOUNT_DIFFERS) {
+            throw new PaymentException("PREVIOUS_CANCEL_UNRESOLVED",
+                    ("결과가 확인되지 않은 앞 취소(카드 %d원)의 응답이 돌아와 이번 취소는 반영하지 않았습니다. "
+                            + "앞 취소를 같은 금액으로 다시 요청하세요.").formatted(result.canceledAmount()));
+        }
         if (applied == PaymentCancelTx.ApplyResult.IN_PROGRESS) {
             throw new PaymentException("CANCEL_IN_PROGRESS", "이 결제의 강제취소가 진행 중이라 취소를 반영하지 않았습니다.");
         }
