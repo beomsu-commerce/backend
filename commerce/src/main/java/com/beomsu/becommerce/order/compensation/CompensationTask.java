@@ -207,8 +207,15 @@ public class CompensationTask {
      * 재무장(reopen) — 근본 원인을 고친 뒤 운영이 소진(FAILED)된 태스크를 다시 시도하게 한다.
      * 상태를 PENDING으로 되돌리고 retryCount를 0으로 리셋해 새 재시도 예산을 주며, 즉시 시도 가능하게
      * nextAttemptAt을 now로 당긴다. lastError는 진단 근거로 남긴다.
+     *
+     * <p>FAILED 가 아니면 거절한다. DONE 인 부분 취소를 다시 열면 결제에 잔액이 남아 있어 취소가 다음 순번(새 PG
+     * 멱등키)으로 한 번 더 나간다(#566). 동시 호출까지 막으려면 행을 잠근 상태에서 부른다
+     * ({@link CompensationExecutor#reopen}).
      */
     public void reopen() {
+        if (this.status != CompensationStatus.FAILED) {
+            throw CompensationException.notRetryable(this.status);
+        }
         Instant now = AppClock.now();
         this.status = CompensationStatus.PENDING;
         this.retryCount = 0;
