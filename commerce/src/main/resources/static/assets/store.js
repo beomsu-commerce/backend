@@ -444,7 +444,7 @@
           '<div><h4>개발자</h4><div class="footer-links">' +
             '<a href="console.html">결제 콘솔</a>' +
             '<a href="admin.html">운영 백오피스</a>' +
-            '<a href="https://github.com/dj258255/BE-commerce">저장소</a>' +
+            '<a href="https://github.com/beomsu-commerce/backend">저장소</a>' +
           '</div></div>' +
         '</div>' +
         '<div class="footer-bottom">' +

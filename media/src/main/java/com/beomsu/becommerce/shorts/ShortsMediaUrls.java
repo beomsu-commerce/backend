@@ -9,7 +9,7 @@ package com.beomsu.becommerce.shorts;
  * 때문이다 — 대신 양쪽 자바독에 서로를 링크해 둔다.
  *
  * <p>여기서 돌려주는 주소는 <b>이 애플리케이션 자신의 상대 경로</b>다(절대 호스트를 모른다) —
- * 브라우저가 같은 origin으로 다시 불러온다({@code apps/web}의 {@code next.config.ts} rewrite가
+ * 브라우저가 같은 origin으로 다시 불러온다(web 저장소의 {@code next.config.ts} rewrite가
  * 그 경로를 Spring으로 보낸다, 피드 조회 경로와 같은 방식).
  */
 final class ShortsMediaUrls {

@@ -8,7 +8,7 @@
   - 이를 기록·복구·대사하는 흐름을 구현했다
 - 결제는 이 플랫폼의 코어이고 전부는 아니다
   - 구매자가 상품을 탐색하고 주문해 결제·취소·구매확정까지 가는 화면([스토어프론트](docs/28-스토어프론트-설계.md))이 같은 API 위에 있다
-  - 개인화 시스템은 같은 저장소의 별도 영역에서 진행한다
+  - 개인화 파이프라인과 모델은 [personalization](https://github.com/beomsu-commerce/personalization), Next.js 화면은 [web](https://github.com/beomsu-commerce/web) 저장소에 있다
 
 [![CI](https://github.com/beomsu-commerce/backend/actions/workflows/ci.yml/badge.svg)](https://github.com/beomsu-commerce/backend/actions/workflows/ci.yml)
 
@@ -36,18 +36,16 @@
 
 ## 저장소 구조
 
-최상위는 영역으로 나뉜다. 결제 코어와 개인화가 나란히 서고 둘이 같이 쓰는 것만 루트에 둔다.
+최상위는 영역으로 나뉜다. 개인화 파이프라인과 웹은 2026-12-30에 별도 저장소로 옮겼고, 나누기 전 모습은 `monorepo-final` 태그에 있다.
 
 | 경로 | 무엇 | 왜 여기에 |
 | --- | --- | --- |
 | `commerce/` | 주문·결제·정산 Java 앱 (Gradle 루트) | 이 저장소의 본체. 통째로 떼어낼 수 있게 물리적으로 묶었다 |
 | `commerce/consumer-app/` | 결제 DLT 재처리 소비자 (별도 Gradle 빌드) | commerce의 DLT를 읽는다. commerce를 떼면 같이 간다 |
 | `media/` | 라이브 커머스·숏폼 (별도 Gradle 하위 프로젝트) | commerce와 같은 jar로 배포한다(별도 서비스 아님). 주문·결제·재고 확정은 두지 않고 commerce의 공개 API만 부른다. 의존 방향과 그 이유는 [ADR-080](docs/adr/ADR-080-media-gradle-submodule.md) |
-| `personalization/` | 개인화 파이프라인·실험 문서 | 다른 데이터·다른 언어(Python)·다른 배포 |
 | `data/` | 결제 데이터를 분석·정산에 쓸 수 있는 곳까지 옮기는 실험(CDC · Kafka 운영 · 실시간 집계 · 레이크하우스 · 대조, [data/README.md](data/README.md)) | 결제 코어의 스키마 사본을 들고 따로 실행한다. 사본은 `DataSchemaContractMySqlTest`가 마이그레이션과 대조한다 |
-| `apps/web/` | Next.js 프론트 | |
-| `docs/` | 설계·ADR·API·ERD | 양쪽의 기록이 한 곳에 있다. ADR은 두 영역을 오간다 |
-| `k6/` `tools/` `monitoring/` `cdc/` `ci/` `scripts/` | 실험·운영 자산 | 결제와 개인화가 같이 쓴다(예: `alert-rules.yml`에 결제 규칙과 개인화 규칙이 함께 있다) |
+| `docs/` | 설계·ADR·API·ERD | 개인화의 결정도 ADR로 여기에 남는다 |
+| `k6/` `tools/` `monitoring/` `cdc/` `ci/` `scripts/` | 실험·운영 자산 | 결제와 앱 안의 개인화 모듈이 같이 쓴다(예: `alert-rules.yml`에 결제 규칙과 개인화 규칙이 함께 있다) |
 | `gradlew` `gradle/` `compose.yaml` | 공용 실행 기반 | |
 
 - Gradle wrapper와 Gradle 루트(`settings.gradle`)는 저장소 루트에 하나이다
@@ -217,7 +215,7 @@ legend line evt "이벤트"
 
 - 결제 콘솔: `http://localhost:8080/console.html` (주문, 복합결제, 취소, 구매확정, 구독, 월렛, 포인트)
 - 운영 백오피스: `http://localhost:8080/admin.html` (복구, 보상, 대사, 정산, 분쟁, FDS, DLQ)
-- 웹 앱(Next.js): `apps/web`. 개인화 홈·실험 콘솔이고 `npm run dev`로 3000에서 뜬다([README](https://github.com/beomsu-commerce/web/blob/main/README.md))
+- 웹 앱(Next.js): [web 저장소](https://github.com/beomsu-commerce/web). 개인화 홈, 실험 콘솔, 숏폼, 라이브 화면이고 `npm run dev`로 3000에서 뜬다
 
 ![운영 백오피스의 대사 원인 제안](docs/images/recon-suggestions.jpg)
 
@@ -308,7 +306,7 @@ docker compose --profile monitoring up -d prometheus grafana
 6. [결제 의사결정 검증](docs/29-결제-의사결정-검증.md)
 7. [결제 플랫폼 확장 계획](docs/32-결제-플랫폼-확장-계획.md)
 8. [작업 보드](docs/PROJECT-BOARD.md): 목표·예상 시간·산출물·위험·검증 상태
-10. [ADR 색인](docs/adr/README.md)
+9. [ADR 색인](docs/adr/README.md)
 
 전체 문서는 목적별로 정리한 [문서 안내](docs/README.md)를 참고한다.
 
@@ -323,13 +321,13 @@ docker compose --profile monitoring up -d prometheus grafana
 | 지금 어디까지 왔는가 | [`personalization/ROADMAP.md`](https://github.com/beomsu-commerce/personalization/blob/main/personalization/ROADMAP.md) · [`docs/ROADMAP-TRADEOFFS.md`](docs/ROADMAP-TRADEOFFS.md) |
 | 무엇을 만들기로 했는가 · 완료 조건 | GitHub Issue (배경 / 할 일 / 검증 / 하지 말 것) |
 | 어느 단위로 나눴는가 | GitHub Milestone (M0~M12) |
-| 무엇을 바꿨는가 · 왜 그렇게 골랐는가 | PR 본문과 [ADR 86편](docs/adr/README.md) |
+| 무엇을 바꿨는가 · 왜 그렇게 골랐는가 | PR 본문과 [ADR 94편](docs/adr/README.md) |
 | 실제로 무엇을 확인했는가 | [`docs/performance/`](docs/performance/README.md) · [`personalization/docs/runs/`](https://github.com/beomsu-commerce/personalization/tree/main/personalization/docs/runs): 원자료와 재현 명령 |
 | 사용자에게 무엇이 나갔는가 | [`CHANGELOG.md`](CHANGELOG.md) |
 | 무엇을 안 하기로 했는가 | ADR 상태가 `기각`·`미결`인 편들, 각 로드맵의 "하지 않은 것" 절 |
 
 - 마지막 줄이 이 저장소에서 가장 중요하다
-- ADR 68편 중 상당수가 "안 한다"로 끝난다
+- ADR 94편 중 상당수가 "안 한다"로 끝난다
   - 검색 엔진([ADR-044](docs/adr/ADR-044-no-search-engine-yet.md)), 추천 모델([ADR-048](docs/adr/ADR-048-als-model-not-adopted.md)), 생성 중 제약 차단([ADR-050](docs/adr/ADR-050-post-filter-over-constrained-generation.md)), 멀티 PG failover([ADR-020](docs/adr/ADR-020-multi-pg-routing-off-by-default.md))가 그렇다
   - 모두 재 보고 켜지 않았고 그 근거를 숫자로 남겼다
 
@@ -348,7 +346,7 @@ docker compose --profile monitoring up -d prometheus grafana
 | 2026.08 | AI 운영 자동화 실험(루브릭 설계, 블라인드 비교, 모델 비교) | rule-first 판단 기준 |
 | 2026.09 | GitHub 이슈와 PR로 작업 단위 전환, 이 달만 커밋 269개 | 이슈 73건, PR 155건 |
 
-- 설계 결정은 커밋 로그에 흩어지지 않게 ADR(Architecture Decision Record) 65편으로 따로 남겼다
+- 설계 결정은 커밋 로그에 흩어지지 않게 ADR(Architecture Decision Record)로 따로 남겼다
   - 위치는 `docs/adr/`
   - 트레이드오프가 있는 결정마다 배경과 대안, 대가를 한 편씩 적었다
 - 9월부터는 GitHub 이슈와 PR로 작업 단위가 뚜렷하게 남는다
