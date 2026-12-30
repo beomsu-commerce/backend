@@ -709,6 +709,19 @@ abstract class ForceCancelScenarios {
     }
 
     @Test
+    @DisplayName("요청 사유는 300자까지 저장하고, 301자는 저장 전에 INVALID_CANCEL_REASON 으로 거절한다")
+    void requestReasonLength() {
+        Order order = paidOrder();
+
+        long id = service.request(order.paymentId(), 4_000, "가".repeat(300), "maker").id();
+        assertCode(() -> service.request(order.paymentId(), 4_000, "가".repeat(301), "maker"),
+                "INVALID_CANCEL_REASON");
+
+        assertThat(jdbc.queryForList("select id from force_cancel_requests where payment_id = ?", Long.class,
+                order.paymentId())).containsExactly(id);
+    }
+
+    @Test
     @DisplayName("수동 확정의 거래키는 64자까지이고, 가장 긴 사유에 붙여도 이력에 저장된다")
     void resolveTransactionKeyLength() {
         Order order = paidOrder();

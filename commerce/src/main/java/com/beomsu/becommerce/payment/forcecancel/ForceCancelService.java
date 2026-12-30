@@ -35,6 +35,9 @@ public class ForceCancelService {
     /** 취소 타임아웃에 더하는 여유. */
     private static final Duration SEND_MARGIN = Duration.ofSeconds(10);
 
+    /** 요청 사유 열({@code force_cancel_requests.reason})의 길이. MySQL 처럼 코드 포인트로 센다. */
+    private static final int REASON_MAX = 300;
+
     /**
      * 토스 문서의 {@code cancels[].transactionKey} 최대 길이. 이력 사유 열(500자)에는 요청 사유(최대 300자),
      * 구분 문구, 거래키가 함께 들어간다.
@@ -60,7 +63,7 @@ public class ForceCancelService {
     }
 
     /**
-     * 강제취소 요청 생성(maker). 결제 존재와 취소액(>0)만 검증하고, 실제 취소는 하지 않는다.
+     * 강제취소 요청 생성(maker). 결제 존재, 취소액(>0), 사유 길이만 검증하고, 실제 취소는 하지 않는다.
      * 승인 대기(REQUESTED) 결재 레코드만 남긴다.
      */
     @Transactional
@@ -68,6 +71,9 @@ public class ForceCancelService {
         if (cancelAmount <= 0) {
             throw new PaymentException("INVALID_CANCEL_AMOUNT",
                     "취소 금액은 0보다 커야 합니다: " + cancelAmount);
+        }
+        if (reason != null && reason.codePointCount(0, reason.length()) > REASON_MAX) {
+            throw new PaymentException("INVALID_CANCEL_REASON", "취소 사유는 %d자까지입니다.".formatted(REASON_MAX));
         }
         paymentRepository.findById(paymentId)
                 .orElseThrow(() -> new PaymentException("PAYMENT_NOT_FOUND",
