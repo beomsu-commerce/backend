@@ -24,6 +24,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
@@ -624,6 +626,64 @@ abstract class OrderAfterForceCancelScenarios {
     }
 
     // ---- 교착으로 한쪽이 롤백될 때. 교착은 그 트랜잭션의 마지막 쓰기 뒤에 주입해 롤백할 것이 있게 한다 ----
+
+    @Test
+    @DisplayName("교착: 고객 정산이 져도 카드 · 포인트 환불은 한 번이고 주문이 마무리됨")
+    void customerSettleLosesDeadlock() {
+        Paid p = paid(4_000, 6_000);
+        deliver(force(p, 2_000));
+        int pgCalls = pg().cancelCalls().size();
+        AtomicBoolean once = new AtomicBoolean();
+        doAnswer(i -> {
+            i.callRealMethod();
+            if (once.compareAndSet(false, true)) {
+                throw new CannotAcquireLockException("교착 주입");
+            }
+            return null;
+        }).when(pointService).reverseEarn(anyLong(), anyLong(), anyString());
+
+        cancelService.cancel(p.orderNo(), 8_000, "변심", p.userId());
+
+        assertThat(once).isTrue();
+        assertThat(pg().cancelCalls()).hasSize(pgCalls + 1);
+        assertThat(balance(p)).isEqualTo(6_000);
+        assertThat(pointService.refundableAmount(p.orderNo())).isZero();
+        assertThat(reversed(p)).isEqualTo(40);
+        // 고객의 계획이 남은 전액이라 고객 취소로 닫힌다. 재고가 돌아오고 확인 목록에는 없다
+        assertThat(status(p)).isEqualTo("CANCELED");
+        assertThat(stock(p.productId())).isEqualTo(3);
+        assertThat(checks(p)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("교착: 고객 정산이 롤백된 사이 이벤트 처리가 주문을 닫아도 정산 재시도가 성공")
+    void listenerClosesBetweenDeadlockedSettleAndRetry() {
+        Paid p = paid(10_000, 0);
+        PaymentForceCanceledEvent event = force(p, 7_000);
+        int pgCalls = pg().cancelCalls().size();
+        AtomicBoolean once = new AtomicBoolean();
+        doAnswer(i -> {
+            i.callRealMethod();
+            if (once.compareAndSet(false, true)) {
+                // 롤백이 끝나 주문 잠금이 풀린 직후, 재시도 전에 이벤트를 처리한다
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCompletion(int status) {
+                        done(async(() -> deliver(event)));
+                    }
+                });
+                throw new CannotAcquireLockException("교착 주입");
+            }
+            return null;
+        }).when(pointService).reverseEarn(anyLong(), anyLong(), anyString());
+
+        cancelService.cancel(p.orderNo(), 3_000, "변심", p.userId());
+
+        assertThat(pg().cancelCalls()).hasSize(pgCalls + 1);
+        assertThat(reversed(p)).isEqualTo(100);
+        assertThat(balance(p)).isZero();
+        assertClosedWithoutRestock(p);
+    }
 
     @Test
     @DisplayName("교착: 이벤트 처리가 져도 새 트랜잭션에서 다시 해 회수 · 환불이 한 번이고 주문이 마무리됨")
