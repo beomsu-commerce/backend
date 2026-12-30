@@ -151,8 +151,8 @@ USER_PASSWORD=user-local-only k6 run k6/checkout-load.js
 
 `ResilientPgClientTest`는 장애를 주입하는 `PgClient` 더블을 `new ResilientPgClient(faulty)`로 감싸, resilience4j 데코레이터의 동작을 순수 단위로 못박는다(부팅·컨테이너 없음, 기본 스위트 포함).
 
-- **승인은 재시도하지 않는다**: faulty delegate가 예외를 던져도 delegate를 딱 1번 호출하고 결과는 `TIMEOUT`(=UNKNOWN). 멱등키 없는 승인 재시도는 이중결제라서, 실패로 단정하지 않고 미확정으로 돌린다.
-- **서킷 오픈 폴백**: 반복 실패로 서킷이 OPEN되면, 이후 승인은 delegate를 아예 호출하지 않고 즉시 `TIMEOUT`으로 폴백한다(호출 횟수가 더 늘지 않음을 검증 → PG 장애가 우리 스레드를 고갈시키지 않음).
+- **승인은 최대 1회만 재전송한다**: faulty delegate가 계속 예외를 던지면 같은 멱등키로 한 번 더 보내 호출은 2번이고 결과는 `TIMEOUT`(=UNKNOWN)이다(#395). 실패로 단정하지 않고 미확정으로 돌린다.
+- **서킷 오픈 폴백**: 반복 실패로 서킷이 OPEN되면, 이후 승인은 delegate를 아예 호출하지 않고 즉시 확정 실패(`FAILED`)로 끝난다(#372, 호출 횟수가 더 늘지 않음을 검증 → PG 장애가 우리 스레드를 고갈시키지 않음).
 - **조회는 재시도한다**: 읽기라 안전하므로 몇 번 실패 후 성공하면 재시도로 흡수한다(호출 > 1). 단, 재시도는 maxAttempts(3)에서 멈추고 예외를 전파해 복구 배치가 다음 주기에 다시 잡는다.
 
 ### (2) Toxiproxy 네트워크 카오스: 실제 장애를 주입해 정합성 확인
