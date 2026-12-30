@@ -7,6 +7,8 @@ import com.beomsu.becommerce.payment.pg.PgCancelCommand;
 import com.beomsu.becommerce.payment.pg.PgCancelResult;
 import com.beomsu.becommerce.payment.pg.PgClient;
 import com.beomsu.becommerce.shared.Money;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -242,5 +244,22 @@ class PaymentCancelUnresolvedTest {
         assertThatThrownBy(() -> service.cancelByOrderNo("ord-6", Money.krw(5_000), "취소"))
                 .isInstanceOf(PaymentException.class)
                 .satisfies(e -> assertThat(((PaymentException) e).code()).isEqualTo("CANCEL_CONNECT_FAILED"));
+    }
+
+    @Test
+    @DisplayName("강제 취소(결제 id 취소)가 취소 서킷에 막힘 → CANCEL_CIRCUIT_OPEN, 결제는 DONE 그대로")
+    void circuitRejectionOnCancelByIdIsTranslated() {
+        Payment p = done("ord-7", "pk-7");
+        when(repository.findById(7L)).thenReturn(Optional.of(p));
+        CircuitBreaker open = CircuitBreaker.ofDefaults("pg-cancel");
+        open.transitionToOpenState();
+        when(pg.cancel(any(PgCancelCommand.class)))
+                .thenThrow(CallNotPermittedException.createCallNotPermittedException(open));
+
+        assertThatThrownBy(() -> service.cancel(7L, Money.krw(10_000), "분쟁 정정"))
+                .isInstanceOf(PaymentException.class)
+                .satisfies(e -> assertThat(((PaymentException) e).code()).isEqualTo("CANCEL_CIRCUIT_OPEN"));
+
+        assertThat(p.getStatus()).isEqualTo(PaymentStatus.DONE);
     }
 }
