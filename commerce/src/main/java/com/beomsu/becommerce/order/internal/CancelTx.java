@@ -210,8 +210,8 @@ class CancelTx {
         }
 
         boolean forceCanceled = paymentService.hasForceCancel(orderNo);
-        if (!fully && canceledLine == null && !forceCanceled) {
-            // 같은 잔액으로 계획한 부분 취소 둘이 합쳐 남은 돈을 모두 돌려줬을 수 있다. 계획이 아니라 지금 잔액으로 본다
+        if (!fully && !forceCanceled) {
+            // 겹친 취소(금액 취소끼리, 줄 취소와 금액 취소)가 합쳐 남은 돈을 모두 돌려줬을 수 있다. 계획이 아니라 지금 잔액으로 본다
             fully = closure.nothingLeft(orderNo);
         }
         boolean closes = fully && order.getStatus() == OrderStatus.PAID;
