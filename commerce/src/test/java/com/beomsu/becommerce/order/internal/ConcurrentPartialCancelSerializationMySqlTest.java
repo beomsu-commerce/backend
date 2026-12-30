@@ -23,13 +23,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * 같은 주문의 <b>부분취소 2건이 동시에</b> 들어올 때 이중 환불이 나지 않는지 실 MySQL 로 본다.
  *
- * <p>부분취소는 Order 상태를 바꾸지 않아 저장이 없고, 그러면 {@code @Version} 직렬화가 걸리지 않는다.
- * 포인트·월렛 환불은 부분취소가 여러 번 가능해 비멱등이라, 겹치면 둘 다 환불해 이중 환불이 된다.
- * {@link CancelTx#settle} 이 환불 전에 Order 버전을 올려 명시 영속하므로, 늦게 flush 하는 쪽이 낙관
- * 충돌로 환불째 롤백돼야 한다.
+ * <p>포인트·월렛 환불은 부분취소가 여러 번 가능해 비멱등이라, 겹치면 둘 다 환불해 이중 환불이 될 수 있다.
+ * {@link CancelTx#settle} 이 주문을 먼저 잠가 정산을 줄 세우고, 환불하기 전에 남은 포인트와 월렛을 다시 본다.
  *
- * <p><b>단언은 인터리빙에 의존하지 않는다.</b> 두 취소가 겹치면 한쪽만 성공하고(직렬화), 순차로
- * 겹치지 않게 실행되면 둘 다 성공하는 것이 정상 업무다. 그래서 "정확히 하나만 성공"이 아니라
+ * <p><b>단언은 인터리빙에 의존하지 않는다.</b> 남은 금액이 넉넉하면 둘 다 성공하고, 모자라면
+ * 늦은 쪽이 거절되거나 남은 만큼만 환불한다. 그래서 "정확히 하나만 성공"이 아니라
  * <b>환불 이력 수 = 성공한 취소 수</b>라는 불변식으로 단언하고, 겹침 확률을 높이려 반복한다.
  * 버그(환불이 성공 수보다 많이 남는 것)만 실패하게 한다.
  */
@@ -54,7 +52,9 @@ class ConcurrentPartialCancelSerializationMySqlTest extends StockReservationTest
     void concurrentPointPartialCancelsKeepRefundCountInSync() throws Exception {
         for (int round = 0; round < ROUNDS; round++) {
             long userId = user();
-            String orderNo = paidPointOnlyOrder(userId, product(1), POINT_USED);
+            long productId = product(1);
+            String orderNo = paidPointOnlyOrder(userId, productId, POINT_USED);
+            int stockBefore = stock(productId);
 
             int successes = runTwoConcurrentCancels(orderNo, userId, 3_000);
 
@@ -64,7 +64,12 @@ class ConcurrentPartialCancelSerializationMySqlTest extends StockReservationTest
             assertThat(pointService.refundableAmount(orderNo))
                     .as("round %d: 남은 환불가능액 = 쓴 포인트 − 성공 수×3,000", round)
                     .isEqualTo(POINT_USED - successes * 3_000L);
-            assertThat(statusOf(orderNo)).as("부분취소는 주문 상태를 바꾸지 않는다").isEqualTo("PAID");
+            // 둘 다 성공하면 쓴 포인트가 모두 돌아갔으므로 주문이 닫히고 재고가 한 번 돌아온다(ADR-097)
+            boolean allRefunded = successes == 2;
+            assertThat(statusOf(orderNo)).as("round %d: 성공한 취소 %d건 뒤의 주문", round, successes)
+                    .isEqualTo(allRefunded ? "CANCELED" : "PAID");
+            assertThat(stock(productId) - stockBefore).as("round %d: 돌아온 재고", round)
+                    .isEqualTo(allRefunded ? 1 : 0);
         }
     }
 
