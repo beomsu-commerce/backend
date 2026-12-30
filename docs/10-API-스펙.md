@@ -296,7 +296,7 @@
 |---|---|---|
 | GET | `/admin/payments` | 복합 검색(orderNo, paymentKey, 기간, 상태, 금액, 커서 페이지네이션) |
 | GET | `/admin/payments/{id}/timeline` | 결제 타임라인(history + 웹훅 + 대사 결과 통합) |
-| POST | `/admin/payments/{id}/force-cancel` | 강제 취소 요청 `{"cancelAmount": 5000, "reason": "..."}`. 승인 대기(`REQUESTED`)로만 저장하고 PG를 부르지 않음 |
+| POST | `/admin/payments/{id}/force-cancel` | 강제 취소 요청 `{"cancelAmount": 5000, "reason": "..."}`. 승인 대기(`REQUESTED`)로만 저장하고 PG를 부르지 않음. `reason`은 300자까지이고 넘으면 400 `INVALID_CANCEL_REASON` |
 | GET | `/admin/force-cancels?status=REQUESTED` | 강제 취소 요청 목록. `status`를 생략하면 `REQUESTED`. 값은 아래 상태 표 |
 | POST | `/admin/force-cancels/{requestId}/approve` | 승인을 커밋한 뒤 트랜잭션 밖에서 PG 취소 실행. 결과별 상태는 아래 표 |
 | POST | `/admin/force-cancels/{requestId}/resolve` | 조회로 확정하지 못한 요청의 수동 확정. 아래 절 |

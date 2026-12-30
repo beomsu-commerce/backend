@@ -132,6 +132,22 @@ class ForceCancelMySqlTest extends ForceCancelScenarios {
         assertThat(statusOf(second)).isEqualTo("REQUESTED");
     }
 
+    /** H2 는 열 길이를 UTF-16 단위로 세어 MySQL 과 달라서, 이모지 경계는 여기서만 본다. */
+    @Test
+    @DisplayName("요청 사유의 300자는 문자 수라서 이모지 300개도 저장하고 승인되며, 301개는 거절한다")
+    void reasonLengthCountsCharactersLikeTheColumn() {
+        Order order = paidOrder();
+        String reason = "\uD83D\uDE00".repeat(300);
+
+        long id = service.request(order.paymentId(), 4_000, reason, "maker").id();
+
+        assertThat(jdbc.queryForObject("select char_length(reason) from force_cancel_requests where id = ?",
+                Integer.class, id)).isEqualTo(300);
+        assertCode(() -> service.request(order.paymentId(), 4_000, reason + "\uD83D\uDE00", "maker"),
+                "INVALID_CANCEL_REASON");
+        assertThat(approve(id, "checker")).isEqualTo("EXECUTED");
+    }
+
     private String approve(long requestId, String approver) {
         try {
             return service.approve(requestId, approver).status();
