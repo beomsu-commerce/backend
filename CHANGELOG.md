@@ -7,6 +7,21 @@
 > 이 파일은 2026-09-20에 만들었다. 그 이전 릴리스는 GitHub Releases에만 있고 여기로 옮기지 않았다
 > (커밋 로그와 ADR이 그 시기의 기록이다). 여기서부터는 릴리스마다 아래에 한 절씩 더한다.
 
+## Unreleased — 결과를 모르는 고객 취소를 PG 조회로 확정한다 (#596)
+
+### 변경
+
+- 카드 몫이 있는 고객 취소는 PG에 보내기 전에 행을 남긴다. 결과를 모르면 배치와 같은 키의 재요청이 PG를 조회해 확정한다. 취소는 다시 보내지 않는다
+- 확인 중인 주문의 새 취소는 409다. 같은 금액을 새 키로 다시 보내 푸는 길은 없어졌다
+- 확인 중의 답은 504 `CANCEL_OUTCOME_UNKNOWN`, 환불되지 않은 것으로 확정되면 409 `CANCEL_NOT_PERFORMED`
+- 주문 조회에 `lastCancel`, 관리자 확정 API `POST /api/v1/admin/customer-cancels/{id}/resolve`
+- 정합성 검사 `CANCEL_OUTCOME_OVERDUE` 추가. `CANCEL_SETTLEMENT_OVERDUE`는 정산 시작 시각부터 셈
+- DB 마이그레이션 V90. 배포할 때 취소 경로를 막는다. [절차](docs/43-강제취소-주문-확인-절차.md)
+
+### 왜
+
+[ADR-099](docs/adr/ADR-099-customer-cancel-outcome-unknown.md)
+
 ## Unreleased — 전액 강제 취소가 주문을 닫는다 (#594)
 
 ### 변경
