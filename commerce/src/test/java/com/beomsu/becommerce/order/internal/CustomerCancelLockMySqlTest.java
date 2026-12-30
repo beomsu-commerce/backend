@@ -162,6 +162,27 @@ class CustomerCancelLockMySqlTest extends StockReservationTestSupport {
     }
 
     @Test
+    @DisplayName("마감은 주문을 먼저 잠금: 주문이 잠겨 있는 동안 취소 행은 잠기지 않음")
+    void closeLocksOrderBeforeRow() throws Exception {
+        interruptedCancel(3_000);
+        long id = rowId();
+        CompletableFuture<?> close;
+        try (Connection holder = dataSource.getConnection(); Connection probe = dataSource.getConnection()) {
+            lock(holder, "SELECT * FROM orders WHERE order_no = '" + orderNo + "'");
+            close = async(() -> adminService.close(id, "확인", "admin1"));
+            assertStillWaiting(close);
+
+            // 주문보다 행을 먼저 잠갔으면 여기서 실패한다
+            lock(probe, "SELECT * FROM customer_cancels WHERE id = " + id, "NOWAIT");
+
+            unlock(probe);
+            unlock(holder);
+        }
+        close.get(30, TimeUnit.SECONDS);
+        assertThat(row("status")).isEqualTo("CLOSED_BY_OPERATOR");
+    }
+
+    @Test
     @DisplayName("재요청과 배치가 동시에: 정산은 한 번이고 재요청은 그 결과를 받음")
     void retryAndBatch() throws Exception {
         interruptedCancel(10_000);
@@ -308,9 +329,13 @@ class CustomerCancelLockMySqlTest extends StockReservationTestSupport {
     }
 
     private static void lock(Connection connection, String select) {
+        lock(connection, select, "");
+    }
+
+    private static void lock(Connection connection, String select, String option) {
         try (Statement statement = connection.createStatement()) {
             connection.setAutoCommit(false);
-            statement.executeQuery(select + " FOR UPDATE").close();
+            statement.executeQuery(select + " FOR UPDATE " + option).close();
         } catch (SQLException e) {
             throw new IllegalStateException(e);
         }

@@ -517,6 +517,74 @@ abstract class CustomerCancelSettlementScenarios {
         assertThat(status(l.orderNo())).isEqualTo("PAID");
         assertThat(stock(l.productId(0))).isEqualTo(3);
         assertThat(stock(l.productId(1))).isEqualTo(2);
+        assertThat(paidWithoutPayment(l.orderNo())).as("0원 줄만 남은 정상 주문").isFalse();
+    }
+
+    @Test
+    @DisplayName("정합성 검사는 정산이 빠진 전액 취소와 0원 줄 옆의 줄 취소를 여전히 잡음")
+    void integrityStillCatchesInterruptedCancels() {
+        Paid full = paid(10_000, 0);
+        Lines line = lines(0, 10_000, 10_000, 0);
+        // 0원 줄만 남았어도 취소한 줄이 없으면 정상이 아니다
+        Lines amount = lines(0, 10_000, 10_000, 0);
+        doThrow(new IllegalStateException("정산 중단")).when(pointService).reverseEarn(anyLong(), anyLong(), anyString());
+
+        assertPending(() -> http(full, key(), 10_000));
+        assertPending(() -> cancelService.cancelLine(line.orderNo(), line.item(0), "변심", line.userId(), key()));
+        assertPending(() -> cancelService.cancel(amount.orderNo(), 10_000, "변심", amount.userId(), key()));
+
+        assertThat(paidWithoutPayment(full.orderNo())).isTrue();
+        assertThat(paidWithoutPayment(line.orderNo())).isTrue();
+        assertThat(paidWithoutPayment(amount.orderNo())).isTrue();
+    }
+
+    @Test
+    @DisplayName("남은 줄에 금액이 있는데 결제가 모두 취소된 주문은 취소한 줄이 있어도 잡음")
+    void integrityCatchesCanceledLineWithPaidRemainder() {
+        Lines l = lines(0, 20_000, 10_000, 10_000);
+        cancelService.cancelLine(l.orderNo(), l.item(0), "변심", l.userId(), key());
+        assertThat(paidWithoutPayment(l.orderNo())).isFalse();
+
+        jdbc.update("update payments set status = 'CANCELED' where order_no = ?", l.orderNo());
+
+        assertThat(paidWithoutPayment(l.orderNo())).isTrue();
+
+        // 취소한 줄이 없으면 남은 금액이 0이어도 잡는다
+        Paid p = paid(10_000, 0);
+        jdbc.update("update payments set status = 'CANCELED' where order_no = ?", p.orderNo());
+        jdbc.update("update order_items set unit_price = 0 where order_id = (select id from orders where order_no = ?)",
+                p.orderNo());
+        assertThat(paidWithoutPayment(p.orderNo())).isTrue();
+    }
+
+    @Test
+    @DisplayName("카드 환불 뒤 행 조회까지 실패해도 202 이고 배치가 마침")
+    void lookupFailureAfterRefundIsStillPending() {
+        Paid p = paid(10_000, 0);
+        failSettleOnce(new IllegalStateException("정산 중단"));
+        doThrow(new IllegalStateException("조회 실패")).doCallRealMethod()
+                .when(AopTestUtils.<CancelTx>getUltimateTargetObject(cancelTx)).findRecorded(anyString(), anyString());
+
+        assertPending(() -> http(p, key(), 3_000));
+
+        makeDue(p);
+        cancelService.settleOverdue(100);
+        assertThat(rowStatus(p)).containsExactly("SETTLED");
+        assertRefundedOnce(p, 3_000);
+    }
+
+    @Test
+    @DisplayName("거절한 줄 취소는 그사이 다른 요청이 세운 진행 표식을 풀지 않음")
+    void releaseKeepsAnotherClaim() {
+        Lines l = lines(0, 20_000, 10_000, 10_000);
+        CancelTx.Plan plan = cancelTx.planLine(l.orderNo(), l.item(0), l.userId(),
+                LineCancelCalculator.BelowMinimumPolicy.KEEP);
+        jdbc.update("update orders set line_cancel_started_at = ? where order_no = ?",
+                LocalDateTime.now(ZoneOffset.UTC).plusSeconds(1), l.orderNo());
+
+        cancelTx.releaseClaim(l.orderNo(), plan.claimedAt());
+
+        assertThat(claim(l.orderNo())).isNotNull();
     }
 
     @Test
@@ -720,6 +788,12 @@ abstract class CustomerCancelSettlementScenarios {
     }
 
     // ---- 도우미 ----
+
+    private boolean paidWithoutPayment(String orderNo) {
+        // samples 는 100건까지만 읽어, 앞 시험의 주문이 쌓이면 「안 잡힘」이 빈 확인이 된다
+        return jdbc.queryForObject("SELECT COUNT(*) FROM (" + Invariant.ORDER_PAID_PAYMENT_NOT_DONE.sql() + ") v"
+                + " WHERE v.ref = ?", Integer.class, LocalDateTime.now(ZoneOffset.UTC).plusDays(1), orderNo) > 0;
+    }
 
     record Paid(String orderNo, long userId, long productId) {
     }
