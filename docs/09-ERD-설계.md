@@ -1104,8 +1104,8 @@ CREATE TABLE customer_cancels (
     created_at           DATETIME(6)  NOT NULL,
     PRIMARY KEY (id),
     CONSTRAINT uk_customer_cancels_request UNIQUE (order_no, request_key),
-    INDEX idx_customer_cancels_retry (status, next_retry_at),
-    INDEX idx_customer_cancels_created (status, created_at)
+    INDEX idx_customer_cancels_due (status, next_retry_at),
+    INDEX idx_customer_cancels_age (status, created_at)
 );
 ```
 
