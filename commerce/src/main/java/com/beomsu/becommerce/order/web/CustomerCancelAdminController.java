@@ -15,10 +15,10 @@ import org.springframework.web.bind.annotation.*;
 import java.security.Principal;
 
 /**
- * 정산이 남은 고객 취소의 목록과 사람의 마감(ADR-098).
+ * 마치지 못한 고객 취소의 목록, 사람의 확정과 마감(ADR-098, ADR-099).
  *
  * <p>인가는 {@code SecurityConfig}에서 {@code /api/v1/admin/**}에 ROLE_ADMIN을 요구해 강제한다. 마감한 관리자는 인증
- * 정보에서 가져온다. 마감 사유는 행에만 남기고 감사 로그에는 적지 않는다.
+ * 정보에서 가져온다. 사유는 행에만 남기고 감사 로그에는 적지 않는다.
  */
 @RestController
 @RequestMapping("/api/v1/admin/customer-cancels")
@@ -51,6 +51,26 @@ class CustomerCancelAdminController {
         }
     }
 
+    @PostMapping("/{id}/resolve")
+    CustomerCancelAdminService.CustomerCancelView resolve(@PathVariable long id, @RequestBody ResolveBody body,
+                                                          Principal caller) {
+        String who = caller.getName();
+        audit.info("고객 취소 확정 요청 by={} cancelId={} decision={}", who, id, body.decision());
+        try {
+            CustomerCancelAdminService.CustomerCancelView result = service.resolve(id, body.decision(), body.reason(),
+                    body.pgTransactionKey(), body.confirmedPgBalance(), who);
+            audit.info("고객 취소 확정 결과 by={} cancelId={} status={}", who, id, result.status());
+            return result;
+        } catch (DomainException e) {
+            audit.info("고객 취소 확정 결과 by={} cancelId={} code={}", who, id, e.code());
+            throw e;
+        }
+    }
+
     record CloseBody(String reason) {
+    }
+
+    record ResolveBody(CustomerCancelAdminService.Decision decision, String reason, String pgTransactionKey,
+                       Long confirmedPgBalance) {
     }
 }

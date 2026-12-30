@@ -81,7 +81,10 @@ public class GlobalExceptionHandler {
                  // 재고 확인(ADR-097): 이미 끝난 결정이거나, 재고 행이 없어 올리지 못했다
                  "STOCK_CHECK_ALREADY_DECIDED", "STOCK_CHECK_RESTORE_FAILED",
                  // 고객 취소의 마감(ADR-098): 사람이 마감한 취소의 재요청, 이미 끝난 취소의 마감
-                 "CANCEL_CLOSED_BY_OPERATOR", "CUSTOMER_CANCEL_ALREADY_FINISHED" -> HttpStatus.CONFLICT; // 409
+                 "CANCEL_CLOSED_BY_OPERATOR", "CUSTOMER_CANCEL_ALREADY_FINISHED",
+                 // 결과를 모르는 고객 취소(ADR-099): 환불 안 됨, 확정 거절, 잔액 확인값 필요
+                 "CANCEL_NOT_PERFORMED", "CANCEL_RESOLUTION_REJECTED",
+                 "CANCEL_BALANCE_CONFIRM_REQUIRED" -> HttpStatus.CONFLICT; // 409
             // 카드 환불은 확정됐고 주문 정산은 서버가 마친다(ADR-098). 새 취소를 보낼 일이 아니다
             case "CANCEL_SETTLEMENT_PENDING" -> HttpStatus.ACCEPTED;                          // 202
             case "IDEMPOTENCY_KEY_REUSED" -> HttpStatus.UNPROCESSABLE_ENTITY;                // 422
@@ -89,7 +92,9 @@ public class GlobalExceptionHandler {
             // 아니라 429가 의미에 맞다. 클라이언트는 enter → status 폴링 후 재시도하면 된다.
             case "QUEUE_PASS_REQUIRED", "AUTH_HASH_CAPACITY" -> HttpStatus.TOO_MANY_REQUESTS; // 429
             // 취소 서킷이 열려 PG 에 보내지 않았다(#477). 요청을 고칠 일이 아니라 잠시 후 다시 보내면 된다.
-            case "CANCEL_CIRCUIT_OPEN", "CANCEL_CONNECT_FAILED" -> HttpStatus.SERVICE_UNAVAILABLE; // 503
+            case "CANCEL_CIRCUIT_OPEN", "CANCEL_CONNECT_FAILED",
+                 // 확정하려는데 PG 조회가 안 된다(ADR-099)
+                 "CANCEL_LOOKUP_UNAVAILABLE" -> HttpStatus.SERVICE_UNAVAILABLE; // 503
             // 취소가 됐을 수 있다. 다시 보내기 전에 결과를 확인해야 한다
             case "CANCEL_OUTCOME_UNKNOWN" -> HttpStatus.GATEWAY_TIMEOUT;                     // 504
             default -> HttpStatus.BAD_REQUEST;                                               // 400 (INVALID_* 포함)
