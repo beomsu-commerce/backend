@@ -316,6 +316,20 @@ abstract class ForceCancelScenarios {
         assertThat(List.of(statusOf(first), statusOf(second))).containsOnly("REQUESTED");
     }
 
+    @Test
+    @DisplayName("요청자 본인의 승인과 없는 요청은 거절하고 PG 를 부르지 않는다")
+    void approverGuards() {
+        Order order = paidOrder();
+        long id = request(order, 4_000);
+
+        assertCode(() -> service.approve(id, "maker"), "MAKER_CHECKER_VIOLATION");
+        assertCode(() -> service.approve(Long.MAX_VALUE, "checker"), "FORCE_CANCEL_NOT_FOUND");
+
+        assertThat(statusOf(id)).isEqualTo("REQUESTED");
+        assertThat(marker(order)).isNull();
+        assertThat(pg().cancelCalls()).isEmpty();
+    }
+
     // ---- 늦게 도착한 응답 ----
 
     @Test
