@@ -1,7 +1,7 @@
 package com.beomsu.becommerce.order.compensation;
 
 /**
- * 보상 태스크의 <b>마지막 시도 결과</b> 분류.
+ * 보상 태스크의 <b>시도 결과</b> 분류. 마지막 시도의 값을 적되, {@link #OUTCOME_UNKNOWN} 은 성공 전까지 남는다.
  *
  * <p>상태 머신({@link CompensationStatus})과 별개다. 상태는 "앞으로 다시 시도하나"만 말하고
  * ({@code PENDING}/{@code DONE}/{@code FAILED}), 실제로 <b>무엇이 일어났는지</b>는 말하지 않는다.
