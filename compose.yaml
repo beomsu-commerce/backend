@@ -173,7 +173,7 @@ services:
       # kafka 프로파일이 이벤트 외부화를 켠다(= 전체 스택).
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-kafka}
     volumes:
-      - ${UPLOADS_DIR:-./personalization/data/hm/images}:/app/uploads:ro
+      - ${UPLOADS_DIR:-./uploads}:/app/uploads:ro
     depends_on:
       mysql:
         condition: service_healthy

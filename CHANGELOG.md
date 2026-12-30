@@ -7,11 +7,12 @@
 > 이 파일은 2026-09-20에 만들었다. 그 이전 릴리스는 GitHub Releases에만 있고 여기로 옮기지 않았다
 > (커밋 로그와 ADR이 그 시기의 기록이다). 여기서부터는 릴리스마다 아래에 한 절씩 더한다.
 
-## Unreleased — 강제 취소 사유 길이 검사
+## Unreleased — 강제 취소 사유 길이 검사와 업로드 폴더 기본값
 
 ### 변경
 
 - 강제 취소 요청의 `reason`이 300자를 넘으면 저장하기 전에 400 `INVALID_CANCEL_REASON`으로 거절한다. 문자 수로 세고 이모지는 1자다
+- 상품 이미지 폴더의 기본값이 `personalization/data/hm/images`에서 저장소 루트의 `uploads/`로 바뀌었다(`compose.yaml`, `bootRun`, jar 실행). `UPLOADS_DIR`, `APP_UPLOADS_DIR`로 다른 폴더를 주는 방법은 그대로다. 예전 기본 폴더에 이미지를 두었다면 이 변수로 지정한다
 
 ## Unreleased — 강제 취소가 PG 호출을 트랜잭션 밖에서 한다 (#578)
 
