@@ -28,6 +28,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.*;
 
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -96,7 +97,7 @@ class ResidualCorpusGenerator {
                     String expected = seed(orderNo, amount, kind, variant, internal, external);
                     states.put(orderNo, stateFor(orderNo, amount, kind, variant));
 
-                    when(internalRepo.findByTradeDate( eq(D), any(Pageable.class))).thenReturn(internal);
+                    when(internalRepo.findByTradeDateAndIdGreaterThanOrderByIdAsc(eq(D), anyLong(), any(Pageable.class))).thenReturn(internal);
                     List<ReconciliationResult> out = service.reconcile(D, external);
 
                     for (ReconciliationResult r : out) {

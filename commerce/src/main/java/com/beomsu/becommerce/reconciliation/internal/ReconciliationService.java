@@ -3,7 +3,10 @@ package com.beomsu.becommerce.reconciliation.internal;
 import com.beomsu.becommerce.payment.PaymentCanceledEvent;
 import com.beomsu.becommerce.payment.PaymentConfirmedEvent;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -109,17 +112,14 @@ public class ReconciliationService {
      * <b>재실행도 멱등이다</b> — 그 거래일의 이전 판정을 지우고 다시 쓰므로, 운영자가 같은 파일을
      * 두 번 올려도 예외 큐가 두 배가 되지 않는다.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
     public List<ReconciliationResult> reconcile(LocalDate tradeDate, List<ExternalRecord> external) {
         // 내부도 <합산>한다 (ADR-013). 취소가 별도 행으로 쌓이므로 한 주문이 여러 행일 수 있다.
         //   8/28  ord-1  +10,000  seq=0   (승인)
         //   8/30  ord-1   -3,000  seq=1   (취소)
         // 다만 같은 거래일 안에서만 합산된다 — 8/30 대사는 -3,000만 본다. 그게 맞다.
         // PG도 그날 파일에 환불 -3,000을 실으므로 양쪽이 같은 날짜에서 만난다.
-        Map<String, Long> internalMap = new LinkedHashMap<>();
-        for (InternalRecord record : internalRecords.findByTradeDate(tradeDate, chunk())) {
-            internalMap.merge(record.getOrderNo(), record.getAmount(), Math::addExact);
-        }
+        Map<String, Long> internalMap = sumInternalByOrder(tradeDate);
         // 같은 orderNo가 여러 행으로 올 수 있다. 다만 두 종류가 있고 <b>대응이 정반대</b>다.
         //
         //   정상 — 승인·환불·챠지백이 각각 별도 행. 원거래와 같은 참조번호를 공유하므로 합산해야 맞다
@@ -181,7 +181,32 @@ public class ReconciliationService {
     }
 
     /**
-     * 배치 한 번이 읽는 상한. 남은 것은 다음 주기가 가져간다.
+     * 그 거래일의 내부 기록을 <b>끝까지</b> 읽어 주문별로 합산한다.
+     *
+     * <p>다른 배치는 처리한 행이 대상에서 빠져 첫 페이지만 읽어도 다음 주기가 이어 간다. 대사는 읽어도 행이 그대로라
+     * 첫 페이지에서 멈추면 나머지 주문이 {@code EXTERNAL_ONLY} 로 잘못 나온다(#603).
+     *
+     * <p>페이지를 나눠 읽는 동안 쌓인 기록은 섞이지 않는다. 격리 수준이 REPEATABLE READ 라 첫 조회의 시점을 끝까지 본다.
+     */
+    private Map<String, Long> sumInternalByOrder(LocalDate tradeDate) {
+        Map<String, Long> sums = new LinkedHashMap<>();
+        Pageable page = chunk();
+        long afterId = 0;
+        while (true) {
+            List<InternalRecord> records =
+                    internalRecords.findByTradeDateAndIdGreaterThanOrderByIdAsc(tradeDate, afterId, page);
+            for (InternalRecord record : records) {
+                sums.merge(record.getOrderNo(), record.getAmount(), Math::addExact);
+            }
+            if (records.size() < page.getPageSize()) {
+                return sums;
+            }
+            afterId = records.getLast().getId();
+        }
+    }
+
+    /**
+     * 한 번의 조회가 읽는 행 수. 대사는 이 크기로 나눠 그 거래일을 끝까지 읽는다.
      *
      * <p><b>필드에 기본값을 둔다.</b> {@code @Value} 는 스프링이 만들어 줄 때만 채워지는데,
      * 단위 테스트는 이 서비스를 직접 생성한다. 초기값이 없으면 0 이 되어 페이지 크기가
@@ -194,7 +219,7 @@ public class ReconciliationService {
      * <b>설정이 0 이나 음수여도 배치를 죽이지 않는다.</b> 잘못된 설정 하나로 돈을 다루는
      * 배치가 멈추는 것보다, 기본값으로 도는 편이 낫다.
      */
-    private org.springframework.data.domain.Pageable chunk() {
-        return org.springframework.data.domain.PageRequest.of(0, readChunkSize > 0 ? readChunkSize : 500);
+    private Pageable chunk() {
+        return PageRequest.of(0, readChunkSize > 0 ? readChunkSize : 500);
     }
 }
