@@ -12,8 +12,8 @@
 ### 변경
 
 - 금액 취소와 줄 취소가 DB 교착을 만나면 롤백된 단계(장부 반영 또는 정산)만 다시 한다. 전에는 취소 전체를 다시 돌려 한 번 요청한 부분 취소가 두 번 환불될 수 있었다
-- `IdempotencyService.execute`는 작업을 한 번만 실행한다. 교착 때 처음부터 다시 돌려도 되는 주문 생성과 결제 승인만 `executeRetryingDeadlock`을 쓴다
-- 정산은 환불하기 전에 남은 포인트와 월렛을 다시 확인한다. 같은 잔액으로 계획한 다른 취소가 먼저 끝났으면 409 `CANCEL_STATE_MISMATCH`
+- `IdempotencyService.execute`는 작업을 한 번만 실행한다. 교착 때 처음부터 다시 돌려도 되는 방송 특가 주문과 결제 승인만 `executeRetryingDeadlock`을 쓴다
+- 정산은 환불하기 전에 남은 포인트와 월렛을 다시 확인한다. 같은 잔액으로 계획한 다른 취소가 먼저 끝났으면 409 `CANCEL_STATE_MISMATCH`. 카드가 이미 환불된 금액 취소는 멈추지 않고 남은 만큼만 돌려주고 마친다
 - 지표 `cancel.deadlock.retry`(`step`: `ledger`, `settle`)를 더하고 `DeadlockRetrySpike` 경보가 함께 본다
 
 ### 남은 것
