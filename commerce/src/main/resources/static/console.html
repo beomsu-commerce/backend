@@ -367,8 +367,8 @@ async function cancel(){
     setTimeout(refresh,600);
     return;
   }
-  if(r.ok||(r.data&&r.data.code==='CANCEL_CLOSED_BY_OPERATOR')) delete cancelKeys[id];
-  if(r.ok){$('balHint').textContent='';setTimeout(refresh,600);}
+  if(r.ok||(r.data&&r.data.code==='CANCEL_CLOSED_BY_OPERATOR')){delete cancelKeys[id];$('balHint').textContent='';}
+  if(r.ok) setTimeout(refresh,600);
 }
 async function purchaseConfirm(){
   const r=await api('POST','/api/v1/orders/'+order.orderNo+'/confirm-purchase');
