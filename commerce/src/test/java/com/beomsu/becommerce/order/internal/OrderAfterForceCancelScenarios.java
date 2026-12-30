@@ -282,6 +282,24 @@ abstract class OrderAfterForceCancelScenarios {
     }
 
     @Test
+    @DisplayName("줄 취소의 임대가 지나 운영자가 재고를 되돌린 뒤 늦은 정산이 와도 재고는 한 번만 오름")
+    void lateLineSettleAfterRestored() {
+        Paid p = paid(10_000, 0);
+        long itemId = jdbc.queryForObject("select i.id from order_items i join orders o on o.id = i.order_id"
+                + " where o.order_no = ?", Long.class, p.orderNo());
+        CancelTx.Plan plan = cancelTx.planLine(p.orderNo(), itemId, p.userId(),
+                LineCancelCalculator.BelowMinimumPolicy.KEEP);
+        deliver(force(p, 10_000));
+        jdbc.update("update orders set line_cancel_started_at = null where order_no = ?", p.orderNo());
+        stockCheckService.decide(checkId(p), "RESTORED", "admin1");
+        assertThat(stock(p.productId())).isEqualTo(3);
+
+        settle(p, plan);
+
+        assertThat(stock(p.productId())).isEqualTo(3);
+    }
+
+    @Test
     @DisplayName("앞 결제 시도의 늦은 이벤트는 새로 결제한 주문과 적립을 바꾸지 않음")
     void lateEventOfOldAttemptIsIgnored() {
         Paid p = paid(10_000, 0);

@@ -35,7 +35,7 @@ import java.util.function.Supplier;
  * 요청을 버스트로 내보내자, 동시 커밋들이 {@code event_publication}(Modulith outbox) INSERT에서
  * MySQL 데드락(SQLSTATE 40001)으로 충돌했다(5xx 0.55%). MySQL이 "try restarting transaction"이라
  * 말하는 <b>일시적(transient) 실패</b>라, 트랜잭션 경계인 여기서 짧은 지터 백오프 후 최대
- * {@value DeadlockRetry#MAX_ATTEMPTS}회 재실행한다. <b>{@link #executeRetryingDeadlock} 으로 부른 작업만</b> 그렇게 한다. 주문 생성은
+ * {@value DeadlockRetry#MAX_ATTEMPTS}회 재실행한다. <b>{@link #executeRetryingDeadlock} 으로 부른 작업만</b> 그렇게 한다. 방송 특가 주문은
  * 트랜잭션 하나라 안전하고, 결제 승인이 안전한 이유는 아래와 같다. 취소는 트랜잭션이 여럿이고 다시 돌면 줄어든 잔액으로
  * 새 취소를 계획해 두 번 환불하므로(#597) {@link #execute} 로 부르고, 롤백된 단계만 스스로 다시 한다.
  * <ol>
@@ -67,6 +67,7 @@ import java.util.function.Supplier;
  * 넘겨받아 작업을 다시 실행한다(Airbnb Orpheus 의 리스와 같은 자리). 다시 실행해도 이중 결제로 가지 않는
  * 근거는 작업 쪽에 있다. 결제 확정은 실행하자마자 앞 시도를 PG 조회로 해소하고
  * {@code ORDER_ALREADY_PAID} · {@code PAYMENT_RESULT_PENDING} 을 돌려준다. 새 승인은 나가지 않는다.
+ * <b>취소에는 이 근거가 없다.</b> 앞 요청이 장부 반영까지 마치고 죽었으면 넘겨받은 요청이 새 취소를 낸다(#597).
  *
  * <p>만료 기본값 {@link #DEFAULT_LEASE} 는 요청 하나의 최악 시간보다 길다. 데드락 재시도 3회 ×
  * (PG 조회 3회 × 7초(연결 2 + 읽기 5) + 승인 7초) ≈ 84초의 두 배 이상이다. 이보다 짧으면 살아 있는

@@ -17,5 +17,7 @@ public interface StockCheckRepository extends JpaRepository<StockCheck, Long> {
     @Query("select c from StockCheck c where c.id = :id")
     Optional<StockCheck> findByIdForUpdate(@Param("id") long id);
 
+    Optional<StockCheck> findByOrderNo(String orderNo);
+
     Page<StockCheck> findByStatus(StockCheckStatus status, Pageable pageable);
 }

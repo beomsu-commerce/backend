@@ -41,6 +41,16 @@ class OrderClosure {
         return true;
     }
 
+    /**
+     * 닫힌 주문의 남은 재고가 이미 돌아왔는지. 고객의 전액 취소는 닫을 때 되돌리고, 확인 목록에 적힌 주문은
+     * 운영자가 {@code RESTORED} 로 정했을 때만 되돌린다.
+     */
+    boolean alreadyRestocked(Order order) {
+        return order.getStatus() == OrderStatus.CANCELED && stockChecks.findByOrderNo(order.getOrderNo())
+                .map(check -> check.getStatus() == StockCheckStatus.RESTORED)
+                .orElse(true);
+    }
+
     /** 부분 취소를 나눠 회수하면 끝수가 남는다. 닫을 때 남은 적립을 모두 걷는다. */
     void reverseRemainingEarn(Order order) {
         pointService.reverseRemainingEarn(order.getUserId(), order.getOrderNo());

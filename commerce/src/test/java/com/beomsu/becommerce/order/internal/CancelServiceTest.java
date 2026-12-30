@@ -233,8 +233,8 @@ class CancelServiceTest {
     }
 
     @Test
-    @DisplayName("교착으로 롤백된 사이 다른 취소가 포인트를 돌려줬으면 옛 계획대로 다시 돌려주지 않는다(#597)")
-    void deadlockRetryStopsWhenPointsAreGone() {
+    @DisplayName("교착으로 롤백된 사이 다른 취소가 포인트를 돌려줬으면 남은 만큼만 돌려주고 마친다(#597)")
+    void deadlockRetryRefundsOnlyWhatIsLeft() {
         Order order = paidOrderOf(100L, 2);
         when(pointService.refundableAmount(order.getOrderNo())).thenReturn(6_000L, 0L);
         when(paymentService.cardBalance(order.getOrderNo())).thenReturn(14_000L);
@@ -242,11 +242,24 @@ class CancelServiceTest {
                 .thenThrow(new org.springframework.dao.CannotAcquireLockException("교착"))
                 .thenReturn(order);
 
-        org.assertj.core.api.Assertions.assertThatThrownBy(
-                        () -> service.cancel(order.getOrderNo(), 8_000, "취소", 1L))
-                .satisfies(e -> assertThat(((OrderException) e).code()).isEqualTo("CANCEL_STATE_MISMATCH"));
+        CancelResult result = service.cancel(order.getOrderNo(), 8_000, "취소", 1L);
 
+        assertThat(result.refundedPoint()).isZero();
+        assertThat(result.refundedCard()).isEqualTo(2_000);
         verify(paymentService, times(1)).cancelByOrderNo(order.getOrderNo(), Money.krw(2_000), "취소");
         verify(pointService, org.mockito.Mockito.never()).refund(1L, 6_000, order.getOrderNo());
+    }
+
+    @Test
+    @DisplayName("월렛만 돌려주는 취소는 다른 취소가 먼저 끝나 월렛이 모자라면 거절한다(#597)")
+    void walletOnlyCancelStopsWhenWalletIsGone() {
+        Order order = paidOrderOf(100L, 2);
+        when(walletService.refundableAmount(order.getOrderNo())).thenReturn(5_000L, 0L);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> service.cancel(order.getOrderNo(), 5_000, "취소", 1L))
+                .satisfies(e -> assertThat(((OrderException) e).code()).isEqualTo("CANCEL_STATE_MISMATCH"));
+
+        verify(walletService, org.mockito.Mockito.never()).refund(1L, 5_000, order.getOrderNo());
     }
 }
