@@ -121,7 +121,8 @@ class CancelDeadlockMySqlTest extends StockReservationTestSupport {
     @DisplayName("줄 취소의 정산이 교착 뒤 다시 돌아도 한 번만 환불되고 줄과 재고가 마무리된다")
     void lineCancel() {
         paid();
-        long itemId = orderRepository.findByOrderNo(orderNo).orElseThrow().getItems().getFirst().getId();
+        long itemId = jdbc.queryForObject("select i.id from order_items i join orders o on o.id = i.order_id "
+                + "where o.order_no = ?", Long.class, orderNo);
         deadlockOnReverseEarn(1);
 
         once(() -> cancelService.cancelLine(orderNo, itemId, "취소", userId), CancelResult.class);
