@@ -72,13 +72,17 @@ public class GlobalExceptionHandler {
                  // 이미 취소된 줄이거나, 할인 회수 정책에서 환불이 음수가 되는 취소. 요청을 고칠 일이 아니라
                  // 주문을 다시 조회하고 판단할 일이라 400이 아닌 409다.
                  "CANCEL_IN_PROGRESS", "CANCEL_STATE_MISMATCH", "LINE_ALREADY_CANCELED",
-                 "COUPON_REFUND_NEGATIVE" -> HttpStatus.CONFLICT; // 409
+                 "COUPON_REFUND_NEGATIVE",
+                 // 취소(ADR-095): 다시 보내도 같거나(불가), 결제 결과가 확정된 뒤에 다시 볼 일
+                 "CANCEL_NOT_RETRYABLE", "PAYMENT_UNRESOLVED" -> HttpStatus.CONFLICT; // 409
             case "IDEMPOTENCY_KEY_REUSED" -> HttpStatus.UNPROCESSABLE_ENTITY;                // 422
             // 대기열 게이트: 요청 자체는 유효하나 지금은 받아줄 수 없다(줄 서면 됨) → 403(권한 문제)이
             // 아니라 429가 의미에 맞다. 클라이언트는 enter → status 폴링 후 재시도하면 된다.
             case "QUEUE_PASS_REQUIRED", "AUTH_HASH_CAPACITY" -> HttpStatus.TOO_MANY_REQUESTS; // 429
             // 취소 서킷이 열려 PG 에 보내지 않았다(#477). 요청을 고칠 일이 아니라 잠시 후 다시 보내면 된다.
-            case "CANCEL_CIRCUIT_OPEN" -> HttpStatus.SERVICE_UNAVAILABLE;                    // 503
+            case "CANCEL_CIRCUIT_OPEN", "CANCEL_CONNECT_FAILED" -> HttpStatus.SERVICE_UNAVAILABLE; // 503
+            // 취소가 됐을 수 있다. 다시 보내기 전에 결과를 확인해야 한다
+            case "CANCEL_OUTCOME_UNKNOWN" -> HttpStatus.GATEWAY_TIMEOUT;                     // 504
             default -> HttpStatus.BAD_REQUEST;                                               // 400 (INVALID_* 포함)
         };
     }

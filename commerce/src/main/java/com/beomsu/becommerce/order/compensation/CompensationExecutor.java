@@ -55,7 +55,8 @@ public class CompensationExecutor {
      * 올리지 않은 채 다음 시도만 미룬다. <b>결제가 아예 없음</b>(PAYMENT_NOT_FOUND) → 확정하지 않고
      * 운영자에게 넘긴다. PG 전송 실패는 <b>결과의 확정 여부</b>가 다르므로 나눠 기록한다 —
      * {@code CANCEL_CONNECT_FAILED}·{@code CANCEL_CIRCUIT_OPEN}(바이트 미전송 → 확정 실패)와 {@code CANCEL_OUTCOME_UNKNOWN}(전송 후
-     * 응답 미수신 → 결과 미확정). 판별은 payment 모듈이 PG 계층에서 하고 코드로 번역해 넘긴다(모듈 경계상
+     * 응답 미수신 → 결과 미확정). 강제 취소 진행 중({@code CANCEL_IN_PROGRESS})은 보류이고, 장부와 PG 가
+     * 어긋나면({@code CANCEL_STATE_MISMATCH}) 결과를 모름으로 남긴 채 운영자에게 넘긴다(ADR-095). 판별은 payment 모듈이 PG 계층에서 하고 코드로 번역해 넘긴다(모듈 경계상
      * order 가 payment.pg 를 직접 참조할 수 없다). 그 외 예외는 그대로 던져 롤백시키고 호출자가 별도
      * 트랜잭션으로 실패를 기록한다.
      */
@@ -126,6 +127,18 @@ public class CompensationExecutor {
                 // 복구 배치가 결제를 확정하면 다음 주기에 정상 경로를 탄다.
                 task.holdUnresolved(e.getMessage(), backoffInstant(task.getRetryCount()));
                 meterRegistry.counter("compensation.processed", "outcome", "skipped_unresolved").increment();
+            }
+            case "CANCEL_IN_PROGRESS" -> {
+                // 같은 결제의 강제 취소가 진행 중(ADR-095) — 보류다. 끝나면 다음 주기가 다시 본다
+                task.holdUnresolved(e.getMessage(), backoffInstant(task.getRetryCount()));
+                meterRegistry.counter("compensation.processed", "outcome", "skipped_in_progress").increment();
+            }
+            case "CANCEL_STATE_MISMATCH" -> {
+                // PG 의 취소 상태가 장부와 다르다. 다시 보내도 같아 운영자에게 넘긴다. PG 에서는 이미 환불됐을 수
+                // 있어 확정 실패로 적지 않는다(별도 환불하면 이중 환불)
+                task.markStateMismatch(e.getMessage());
+                meterRegistry.counter("compensation.processed", "outcome", "state_mismatch").increment();
+                meterRegistry.counter("compensation.exhausted").increment();
             }
             case "PAYMENT_NOT_FOUND" -> {
                 // 결제가 <아예 없다>. 보상 태스크가 있다는 건 승인이 났다는 뜻이므로 앞뒤가 안 맞는다.

@@ -13,7 +13,7 @@ import java.util.Optional;
 
 // 하위 패키지가 같은 모듈 안에서 참조하므로 public 이다. 모듈 밖 접근은 package-private 이 아니라
 // ModularityTests 의 allowedDependencies 가 막는다.
-public interface PaymentRepository extends JpaRepository<Payment, Long> {
+public interface PaymentRepository extends JpaRepository<Payment, Long>, PaymentLock {
 
     Optional<Payment> findByPaymentKey(String paymentKey);
 

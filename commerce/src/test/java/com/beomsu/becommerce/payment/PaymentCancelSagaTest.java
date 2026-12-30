@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.springframework.context.ApplicationEventPublisher;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -59,7 +60,7 @@ class PaymentCancelSagaTest {
         InOrder ordered = inOrder(cancelTx, pg);
         ordered.verify(cancelTx).resolveByOrderNo("order-9", Money.krw(5_000));
         ordered.verify(pg).cancel(new PgCancelCommand("pk-9", 5_000, "고객변심", 1));
-        ordered.verify(cancelTx).apply("pk-9", 1, Money.krw(5_000), "고객변심", "pg-tx-1");
+        ordered.verify(cancelTx).apply("pk-9", 1, Money.krw(5_000), "고객변심", new PgCancelResult("pg-tx-1"));
     }
 
     @Test
@@ -73,7 +74,7 @@ class PaymentCancelSagaTest {
         InOrder ordered = inOrder(cancelTx, pg);
         ordered.verify(cancelTx).resolveById(7L, Money.krw(3_000));
         ordered.verify(pg).cancel(new PgCancelCommand("pk-7", 3_000, "부분 변심", 1));
-        ordered.verify(cancelTx).apply("pk-7", 1, Money.krw(3_000), "부분 변심", "pg-tx-1");
+        ordered.verify(cancelTx).apply("pk-7", 1, Money.krw(3_000), "부분 변심", new PgCancelResult("pg-tx-1"));
     }
 
     @Test
@@ -86,7 +87,7 @@ class PaymentCancelSagaTest {
                 .isInstanceOf(PaymentException.class);
 
         verify(pg, never()).cancel(any(PgCancelCommand.class));
-        verify(cancelTx, never()).apply(anyString(), anyInt(), any(Money.class), anyString(), anyString());
+        verify(cancelTx, never()).apply(anyString(), anyInt(), any(Money.class), anyString(), any());
     }
 
     @Test
@@ -98,8 +99,9 @@ class PaymentCancelSagaTest {
                 .thenThrow(new IllegalStateException("PG 취소 실패"));
 
         assertThatThrownBy(() -> service.cancelByOrderNo("order-9", Money.krw(5_000), "고객변심"))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOfSatisfying(PaymentException.class,
+                        e -> assertThat(e.code()).isEqualTo("CANCEL_OUTCOME_UNKNOWN"));
 
-        verify(cancelTx, never()).apply(anyString(), anyInt(), any(Money.class), anyString(), anyString());
+        verify(cancelTx, never()).apply(anyString(), anyInt(), any(Money.class), anyString(), any());
     }
 }
