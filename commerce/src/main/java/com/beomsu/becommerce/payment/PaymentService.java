@@ -260,18 +260,11 @@ public class PaymentService {
     }
 
     /**
-     * 결제 취소(전액/부분) — 취소 사가의 오케스트레이터.
+     * 주문번호로 성공한 결제를 찾아 취소한다(전액/부분). order 모듈의 취소 오케스트레이션이 호출한다.
+     * 전액 포인트 결제(카드 결제 없음)면 취소할 결제가 없으므로 호출되지 않는다.
      *
      * <p>이 메서드에는 {@code @Transactional}이 없다. 대상 확정(tx) → <b>PG 취소(tx 밖)</b> →
      * 결과 반영(tx) 3단계로 나눠, 느린 PG가 DB 커넥션을 붙잡지 않게 한다({@link PaymentCancelTx}).
-     */
-    public void cancel(Long paymentId, Money cancelAmount, String reason) {
-        send(cancelTx.resolveById(paymentId, cancelAmount), cancelAmount, reason);
-    }
-
-    /**
-     * 주문번호로 성공한 결제를 찾아 취소한다. order 모듈의 취소 오케스트레이션이 호출한다.
-     * 전액 포인트 결제(카드 결제 없음)면 취소할 결제가 없으므로 호출되지 않는다.
      */
     public void cancelByOrderNo(String orderNo, Money cancelAmount, String reason) {
         send(cancelTx.resolveByOrderNo(orderNo, cancelAmount), cancelAmount, reason);
@@ -292,6 +285,9 @@ public class PaymentService {
                 target.paymentKey(), target.cancelSeq(), cancelAmount, reason, result);
         if (applied == PaymentCancelTx.ApplyResult.IN_PROGRESS) {
             throw new PaymentException("CANCEL_IN_PROGRESS", "이 결제의 강제취소가 진행 중이라 취소를 반영하지 않았습니다.");
+        }
+        if (applied == PaymentCancelTx.ApplyResult.ALREADY_SETTLED) {
+            throw new PaymentException("PAYMENT_ALREADY_SETTLED", "이미 전액 취소된 결제입니다.");
         }
         if (applied == PaymentCancelTx.ApplyResult.STATE_MISMATCH) {
             throw new PaymentException("CANCEL_STATE_MISMATCH",

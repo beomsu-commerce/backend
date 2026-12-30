@@ -64,20 +64,6 @@ class PaymentCancelSagaTest {
     }
 
     @Test
-    @DisplayName("결제 식별자 취소도 같은 3단계를 지킨다")
-    void cancelByIdRunsThreePhasesInOrder() {
-        when(cancelTx.resolveById(7L, Money.krw(3_000)))
-                .thenReturn(new PaymentCancelTx.CancelTarget("pk-7", 1, null));
-
-        service.cancel(7L, Money.krw(3_000), "부분 변심");
-
-        InOrder ordered = inOrder(cancelTx, pg);
-        ordered.verify(cancelTx).resolveById(7L, Money.krw(3_000));
-        ordered.verify(pg).cancel(new PgCancelCommand("pk-7", 3_000, "부분 변심", 1));
-        ordered.verify(cancelTx).apply("pk-7", 1, Money.krw(3_000), "부분 변심", new PgCancelResult("pg-tx-1"));
-    }
-
-    @Test
     @DisplayName("취소 불가 결제면 PG를 부르지 않는다 — 1단계에서 걸러 헛된 외부 호출을 막는다")
     void doesNotCallPgWhenNotCancelable() {
         when(cancelTx.resolveByOrderNo(anyString(), any(Money.class)))

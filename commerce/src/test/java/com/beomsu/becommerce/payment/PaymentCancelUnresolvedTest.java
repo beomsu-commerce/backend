@@ -71,32 +71,6 @@ class PaymentCancelUnresolvedTest {
     }
 
     @Test
-    @DisplayName("UNKNOWN 결제 강제취소(전액) → PAYMENT_UNRESOLVED, PgClient.cancel 미호출")
-    void forceCancelOfUnknownIsRejectedBeforePg() {
-        when(repository.findById(9L)).thenReturn(Optional.of(unknown("pk-1")));
-
-        assertThatThrownBy(() -> service.cancel(9L, Money.krw(10_000), "강제취소"))
-                .isInstanceOf(PaymentException.class)
-                .satisfies(e -> assertThat(((PaymentException) e).code()).isEqualTo("PAYMENT_UNRESOLVED"));
-
-        verify(pg, never()).cancel(any(PgCancelCommand.class));
-    }
-
-    @Test
-    @DisplayName("IN_PROGRESS 결제 강제취소 → PAYMENT_UNRESOLVED, PgClient.cancel 미호출")
-    void forceCancelOfInProgressIsRejectedBeforePg() {
-        Payment p = Payment.initiate("ord-1", Money.krw(10_000));
-        p.startApproval("pk-2"); // IN_PROGRESS
-        when(repository.findById(9L)).thenReturn(Optional.of(p));
-
-        assertThatThrownBy(() -> service.cancel(9L, Money.krw(10_000), "강제취소"))
-                .isInstanceOf(PaymentException.class)
-                .satisfies(e -> assertThat(((PaymentException) e).code()).isEqualTo("PAYMENT_UNRESOLVED"));
-
-        verify(pg, never()).cancel(any(PgCancelCommand.class));
-    }
-
-    @Test
     @DisplayName("UNKNOWN 결제가 있는 주문의 취소 → PAYMENT_UNRESOLVED, PgClient.cancel 미호출")
     void orderCancelOfUnknownIsRejectedBeforePg() {
         when(repository.findFirstByOrderNoAndStatusIn("ord-1", PaymentCancelTx.CANCELABLE))
@@ -109,6 +83,25 @@ class PaymentCancelUnresolvedTest {
         assertThatThrownBy(() -> service.cancelByOrderNo("ord-1", Money.krw(10_000), "고객변심"))
                 .isInstanceOf(PaymentException.class)
                 .satisfies(e -> assertThat(((PaymentException) e).code()).isEqualTo("PAYMENT_UNRESOLVED"));
+
+        verify(pg, never()).cancel(any(PgCancelCommand.class));
+    }
+
+    @Test
+    @DisplayName("IN_PROGRESS 결제가 있는 주문의 취소 → PAYMENT_UNRESOLVED, PgClient.cancel 미호출")
+    void orderCancelOfInProgressIsRejectedBeforePg() {
+        Payment p = Payment.initiate("ord-1", Money.krw(10_000));
+        p.startApproval("pk-2"); // IN_PROGRESS
+        when(repository.findFirstByOrderNoAndStatusIn("ord-1", PaymentCancelTx.CANCELABLE))
+                .thenReturn(Optional.empty());
+        when(repository.existsByOrderNo("ord-1")).thenReturn(true);
+        when(repository.findFirstByOrderNoAndStatusIn("ord-1",
+                List.of(PaymentStatus.UNKNOWN, PaymentStatus.IN_PROGRESS)))
+                .thenReturn(Optional.of(p));
+
+        assertThatThrownBy(() -> service.cancelByOrderNo("ord-1", Money.krw(10_000), "고객변심"))
+                .isInstanceOfSatisfying(PaymentException.class,
+                        e -> assertThat(e.code()).isEqualTo("PAYMENT_UNRESOLVED"));
 
         verify(pg, never()).cancel(any(PgCancelCommand.class));
     }
@@ -205,20 +198,6 @@ class PaymentCancelUnresolvedTest {
     }
 
     @Test
-    @DisplayName("DONE 결제는 그대로 취소된다 — 가드가 정상 경로를 막지 않는다")
-    void donePaymentStillCancels() {
-        Payment p = done("ord-4", "pk-4");
-        when(repository.findById(4L)).thenReturn(Optional.of(p));
-        when(repository.findByPaymentKey("pk-4")).thenReturn(Optional.of(p));
-        when(pg.cancel(any(PgCancelCommand.class))).thenReturn(new PgCancelResult("pg-tx-4"));
-
-        service.cancel(4L, Money.krw(10_000), "정상취소");
-
-        verify(pg).cancel(any(PgCancelCommand.class));
-        assertThat(p.getStatus()).isEqualTo(PaymentStatus.CANCELED);
-    }
-
-    @Test
     @DisplayName("취소 읽기 타임아웃(전송 후 응답 미수신) → CANCEL_OUTCOME_UNKNOWN 으로 번역")
     void readTimeoutIsTranslatedToOutcomeUnknown() {
         Payment p = done("ord-5", "pk-5");
@@ -247,18 +226,19 @@ class PaymentCancelUnresolvedTest {
     }
 
     @Test
-    @DisplayName("강제 취소(결제 id 취소)가 취소 서킷에 막힘 → CANCEL_CIRCUIT_OPEN, 결제는 DONE 그대로")
-    void circuitRejectionOnCancelByIdIsTranslated() {
+    @DisplayName("취소 서킷에 막힘 → CANCEL_CIRCUIT_OPEN, 결제는 DONE 그대로")
+    void circuitRejectionIsTranslated() {
         Payment p = done("ord-7", "pk-7");
-        when(repository.findById(7L)).thenReturn(Optional.of(p));
+        when(repository.findFirstByOrderNoAndStatusIn("ord-7", PaymentCancelTx.CANCELABLE))
+                .thenReturn(Optional.of(p));
         CircuitBreaker open = CircuitBreaker.ofDefaults("pg-cancel");
         open.transitionToOpenState();
         when(pg.cancel(any(PgCancelCommand.class)))
                 .thenThrow(CallNotPermittedException.createCallNotPermittedException(open));
 
-        assertThatThrownBy(() -> service.cancel(7L, Money.krw(10_000), "분쟁 정정"))
-                .isInstanceOf(PaymentException.class)
-                .satisfies(e -> assertThat(((PaymentException) e).code()).isEqualTo("CANCEL_CIRCUIT_OPEN"));
+        assertThatThrownBy(() -> service.cancelByOrderNo("ord-7", Money.krw(10_000), "고객변심"))
+                .isInstanceOfSatisfying(PaymentException.class,
+                        e -> assertThat(e.code()).isEqualTo("CANCEL_CIRCUIT_OPEN"));
 
         assertThat(p.getStatus()).isEqualTo(PaymentStatus.DONE);
     }

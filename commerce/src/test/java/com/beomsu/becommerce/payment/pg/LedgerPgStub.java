@@ -32,7 +32,8 @@ public class LedgerPgStub implements PgClient {
         final List<PgCancelEntry> cancels = new ArrayList<>();
 
         long balance() {
-            return amount - cancels.stream().mapToLong(PgCancelEntry::amount).sum();
+            return amount - cancels.stream().filter(c -> "DONE".equals(c.status()))
+                    .mapToLong(PgCancelEntry::amount).sum();
         }
     }
 
@@ -58,6 +59,12 @@ public class LedgerPgStub implements PgClient {
         Account account = new Account();
         account.amount = amount;
         accounts.put(paymentKey, account);
+    }
+
+    /** 이미 적힌 취소의 상태를 바꾼다. DONE 이 아닌 취소는 남은 금액에서 빠지지 않는다. */
+    public synchronized void markCancels(String paymentKey, String status) {
+        accounts.get(paymentKey).cancels.replaceAll(c -> new PgCancelEntry(c.reason(), c.amount(), status,
+                c.canceledAt(), c.transactionKey()));
     }
 
     public synchronized void failNextCancel(Fault fault) {

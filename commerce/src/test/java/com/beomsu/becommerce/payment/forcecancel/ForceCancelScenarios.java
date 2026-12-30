@@ -11,12 +11,14 @@ import com.beomsu.becommerce.payment.pg.LedgerPgStub;
 import com.beomsu.becommerce.payment.pg.PgCancelCommand;
 import com.beomsu.becommerce.shared.AppClock;
 import com.beomsu.becommerce.shared.Money;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -54,10 +56,19 @@ abstract class ForceCancelScenarios {
     /** 임대 3분 + 유예 30분 */
     static final Duration AFTER_GRACE = Duration.ofMinutes(34);
 
-    /** 커밋된 취소 이벤트를 모은다. {@code failNext} 는 결과 커밋 실패를 만든다. */
+    /**
+     * 커밋된 취소 이벤트를 모은다. {@link #failNextCommit} 는 결과 커밋 실패를 만든다.
+     *
+     * <p>{@code @SpringBootTest} 에서는 Modulith 가 이 빈을 프록시로 감싼다. 프록시의 필드는 비어 있어
+     * 밖에서는 메서드로만 다룬다.
+     */
     static class EventProbe {
-        final List<PaymentCanceledEvent> committed = new CopyOnWriteArrayList<>();
-        final AtomicBoolean failNext = new AtomicBoolean();
+        private final List<PaymentCanceledEvent> committed = new CopyOnWriteArrayList<>();
+        private final AtomicBoolean failNext = new AtomicBoolean();
+
+        public void failNextCommit() {
+            failNext.set(true);
+        }
 
         @EventListener
         void inTransaction(PaymentCanceledEvent event) {
@@ -71,7 +82,7 @@ abstract class ForceCancelScenarios {
             committed.add(event);
         }
 
-        List<PaymentCanceledEvent> of(String orderNo) {
+        public List<PaymentCanceledEvent> of(String orderNo) {
             return committed.stream().filter(e -> e.orderNo().equals(orderNo)).toList();
         }
     }
@@ -122,6 +133,7 @@ abstract class ForceCancelScenarios {
     @Autowired JdbcTemplate jdbc;
     @Autowired TransactionTemplate transaction;
     @Autowired EventProbe events;
+    @Autowired MeterRegistry meterRegistry;
 
     final MovableClock clock = new MovableClock();
 
@@ -207,7 +219,7 @@ abstract class ForceCancelScenarios {
     void resultCommitFailed() {
         Order order = paidOrder();
         long id = request(order, 4_000);
-        events.failNext.set(true);
+        events.failNextCommit();
 
         assertCode(() -> service.approve(id, "checker"), "CANCEL_OUTCOME_UNKNOWN");
         assertThat(statusOf(id)).isEqualTo("EXECUTING");
@@ -388,6 +400,23 @@ abstract class ForceCancelScenarios {
         assertThat(marker(order)).isEqualTo(id);
     }
 
+    @Test
+    @DisplayName("FAILED 뒤의 늦은 성공을 장부에 담지 못하면 OUTCOME_UNKNOWN 으로 되돌리고 결제를 다시 점유한다")
+    void lateSuccessThatCannotBeAppliedReclaimsPayment() {
+        Order order = paidOrder();
+        long id = request(order, 4_000);
+        var execution = tx.start(id, "checker");
+        tx.recordFailed(id, execution.executionNo(), "거절");
+        assertThat(marker(order)).isNull();
+        jdbc.update("update payments set balance_amount = 1000 where order_no = ?", order.orderNo());
+
+        assertThat(tx.applySuccess(id, "late-tx", clock.instant()).applied())
+                .isEqualTo(ForceCancelTx.Applied.CANNOT_APPLY);
+
+        assertThat(statusOf(id)).isEqualTo("OUTCOME_UNKNOWN");
+        assertThat(marker(order)).isEqualTo(id);
+    }
+
     // ---- 고객 취소와의 겹침 ----
 
     @Test
@@ -425,18 +454,50 @@ abstract class ForceCancelScenarios {
         assertRefunded(order, 8_000);
     }
 
-    @Test
-    @DisplayName("강제 전액 취소와 겹친 고객 부분 취소의 \"이미 취소됨\"은 409 이고 장부는 강제 취소만")
-    void alreadyCanceledByForceFullCancel() {
+    @ParameterizedTest
+    @ValueSource(longs = {3_000, APPROVED})
+    @DisplayName("강제 전액 취소와 겹친 고객 취소(부분 · 전액)는 PAYMENT_ALREADY_SETTLED 이고 장부는 강제 취소만")
+    void alreadyCanceledByForceFullCancel(long customerAmount) {
         Order order = paidOrder();
         long id = request(order, APPROVED);
         pg().beforeNextCancel(() -> inOtherThread(() -> service.approve(id, "checker")));
 
-        assertCode(() -> paymentService.cancelByOrderNo(order.orderNo(), Money.krw(3_000), "고객"),
-                "CANCEL_STATE_MISMATCH");
+        assertCode(() -> paymentService.cancelByOrderNo(order.orderNo(), Money.krw(customerAmount), "고객"),
+                "PAYMENT_ALREADY_SETTLED");
 
         assertRefunded(order, APPROVED);
         assertThat(events.of(order.orderNo())).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("PG 가 새로 취소에 성공했는데 장부가 이미 전액 취소면 CANCEL_STATE_MISMATCH")
+    void freshPgSuccessOnCanceledLedgerIsMismatch() {
+        Order order = paidOrder();
+        pg().beforeNextCancel(() -> jdbc.update(
+                "update payments set status = 'CANCELED', balance_amount = 0 where order_no = ?", order.orderNo()));
+
+        assertCode(() -> paymentService.cancelByOrderNo(order.orderNo(), Money.krw(3_000), "고객"),
+                "CANCEL_STATE_MISMATCH");
+    }
+
+    @Test
+    @DisplayName("강제 취소가 진행 중이면 고객 취소의 \"이미 취소됨\"을 장부에 반영하지 않는다")
+    void alreadyCanceledIsNotAppliedWhileForceCancelRuns() {
+        Order order = paidOrder();
+        long id = request(order, APPROVED);
+        // 고객의 PG 호출 중에 강제 취소가 승인되고 PG 까지 끝났으나 장부 반영은 아직이다
+        pg().beforeNextCancel(() -> inOtherThread(() -> {
+            var execution = tx.start(id, "checker");
+            pg().cancel(PgCancelCommand.forceCancel(execution.paymentKey(), execution.amount(), execution.reason(),
+                    execution.provider(), id));
+        }));
+
+        assertCode(() -> paymentService.cancelByOrderNo(order.orderNo(), Money.krw(APPROVED), "고객"),
+                "CANCEL_IN_PROGRESS");
+
+        assertThat(balanceOf(order)).isEqualTo(APPROVED);
+        assertThat(events.of(order.orderNo())).isEmpty();
+        assertThat(marker(order)).isEqualTo(id);
     }
 
     @Test
@@ -492,6 +553,22 @@ abstract class ForceCancelScenarios {
     }
 
     @Test
+    @DisplayName("보상 중에 강제 전액 취소가 끝나 \"이미 취소됨\"을 받으면 횟수 · 경보 없이 DONE")
+    void compensationSettledByForceFullCancel() {
+        Order order = paidOrder();
+        long id = request(order, APPROVED);
+        long taskId = task(order, 1_000);
+        double exhausted = meterRegistry.counter("compensation.exhausted").count();
+        pg().beforeNextCancel(() -> inOtherThread(() -> service.approve(id, "checker")));
+
+        compensationExecutor.attempt(taskId);
+
+        assertThat(task(taskId)).containsExactly("DONE", "0", "SUCCEEDED");
+        assertThat(meterRegistry.counter("compensation.exhausted").count()).isEqualTo(exhausted);
+        assertRefunded(order, APPROVED);
+    }
+
+    @Test
     @DisplayName("보상의 취소가 장부와 어긋나면 FAILED 로 넘기되 결과는 모름으로 남긴다")
     void compensationStateMismatch() {
         Order order = paidOrder();
@@ -521,6 +598,81 @@ abstract class ForceCancelScenarios {
 
         service.resolve(id, "resolver", true, "PG 화면 확인", "screen-" + id, clock.instant());
         assertExecutedOnce(order, id, 4_000);
+    }
+
+    @Test
+    @DisplayName("조회한 취소 금액이 요청과 다르면 확정하지 않는다")
+    void differentAmountIsNotConfirmed() {
+        Order order = paidOrder();
+        long id = request(order, 4_000);
+        var execution = tx.start(id, "checker");
+        pg().cancel(PgCancelCommand.forceCancel(execution.paymentKey(), 2_000, execution.reason(),
+                execution.provider(), id));
+
+        clock.advance(AFTER_GRACE);
+        recovery.recover();
+
+        assertThat(statusOf(id)).isEqualTo("OUTCOME_UNKNOWN");
+        assertThat(balanceOf(order)).isEqualTo(APPROVED);
+        assertThat(events.of(order.orderNo())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("조회한 취소가 DONE 이 아니면 반영하지 않고 실패로 닫지도 않는다")
+    void unfinishedPgCancelStaysUnknown() {
+        Order order = paidOrder();
+        long id = request(order, 4_000);
+        var execution = tx.start(id, "checker");
+        pg().cancel(PgCancelCommand.forceCancel(execution.paymentKey(), execution.amount(), execution.reason(),
+                execution.provider(), id));
+        // 남은 금액은 장부와 같고 내 취소는 처리 중이다
+        pg().markCancels(order.paymentKey(), "IN_PROGRESS");
+
+        clock.advance(AFTER_GRACE);
+        recovery.recover();
+
+        assertThat(statusOf(id)).isEqualTo("OUTCOME_UNKNOWN");
+        assertThat(balanceOf(order)).isEqualTo(APPROVED);
+        assertThat(marker(order)).isEqualTo(id);
+        assertThat(events.of(order.orderNo())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("수동 확정의 취소 시각은 이번 승인 시각보다 1분 넘게 앞설 수 없다")
+    void resolveRejectsCanceledAtBeforeApproval() {
+        Order order = paidOrder();
+        long id = request(order, 4_000);
+        Instant firstApprovedAt = clock.instant();
+        var first = tx.start(id, "checker");
+        tx.recordNotSent(id, first.executionNo(), "보내지 않음");
+        clock.advance(Duration.ofMinutes(10));
+        Instant approvedAt = clock.instant();
+        tx.start(id, "checker");
+        clock.advance(AFTER_GRACE);
+
+        for (Instant early : List.of(firstApprovedAt, approvedAt.minusSeconds(61))) {
+            assertCode(() -> service.resolve(id, "resolver", true, "확인", "screen-" + id, early),
+                    "INVALID_RESOLUTION");
+        }
+        assertThat(statusOf(id)).isEqualTo("EXECUTING");
+
+        service.resolve(id, "resolver", true, "확인", "screen-" + id, approvedAt.minusSeconds(60));
+        assertThat(statusOf(id)).isEqualTo("EXECUTED");
+    }
+
+    @Test
+    @DisplayName("수동 확정의 거래키는 64자까지이고, 가장 긴 사유에 붙여도 이력에 저장된다")
+    void resolveTransactionKeyLength() {
+        Order order = paidOrder();
+        long id = service.request(order.paymentId(), 4_000, "가".repeat(300), "maker").id();
+        tx.start(id, "checker");
+        clock.advance(AFTER_GRACE);
+
+        assertCode(() -> service.resolve(id, "resolver", true, "확인", "k".repeat(65), clock.instant()),
+                "INVALID_RESOLUTION");
+
+        service.resolve(id, "resolver", true, "확인", "k".repeat(64), clock.instant());
+        assertThat(statusOf(id)).isEqualTo("EXECUTED");
     }
 
     @Test

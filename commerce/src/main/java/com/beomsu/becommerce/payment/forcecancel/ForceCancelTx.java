@@ -29,6 +29,8 @@ class ForceCancelTx {
 
     static final Duration LEASE = Duration.ofMinutes(3);
     private static final Duration MIN_MISSING_GRACE = Duration.ofMinutes(5);
+    /** 수동 확정의 취소 시각이 승인 시각보다 앞설 수 있는 폭(PG 와의 시계 차이). */
+    private static final Duration PG_CLOCK_SKEW = Duration.ofMinutes(1);
 
     private final ForceCancelRequestRepository repository;
     private final PaymentRepository paymentRepository;
@@ -187,6 +189,10 @@ class ForceCancelTx {
         }
         if (resolver.equals(req.getApprovedBy())) {
             throw new PaymentException("MAKER_CHECKER_VIOLATION", "승인한 사람은 결과를 확정할 수 없습니다.");
+        }
+        // approvedAt 은 승인할 때마다 바뀐다. 이번 실행이 보낸 취소는 그보다 앞설 수 없다
+        if (canceled && canceledAt.isBefore(req.getApprovedAt().minus(PG_CLOCK_SKEW))) {
+            throw new PaymentException("INVALID_RESOLUTION", "취소 시각이 강제취소 승인 시각보다 앞섭니다.");
         }
         req.recordResolution(resolver, note);
         if (!canceled) {

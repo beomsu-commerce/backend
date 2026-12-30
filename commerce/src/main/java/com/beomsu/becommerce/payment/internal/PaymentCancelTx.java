@@ -83,6 +83,8 @@ public class PaymentCancelTx {
         ALREADY_APPLIED,
         /** 강제 취소가 진행 중이라 "이미 취소됨"을 반영하지 않았다 */
         IN_PROGRESS,
+        /** 장부가 이미 전액 취소라 "이미 취소됨"으로 더 반영할 것이 없다 */
+        ALREADY_SETTLED,
         /** PG 결과를 장부에 맞출 수 없다 */
         STATE_MISMATCH
     }
@@ -174,15 +176,6 @@ public class PaymentCancelTx {
         return ready ? "READY" : "EXPIRED";
     }
 
-    /** Phase 1 — 결제 식별자로 취소 대상을 확정한다. */
-    @Transactional(readOnly = true)
-    public CancelTarget resolveById(Long paymentId, Money cancelAmount) {
-        Payment payment = paymentRepository.findById(paymentId)
-                .orElseThrow(() -> new PaymentException("PAYMENT_NOT_FOUND",
-                        "결제를 찾을 수 없습니다: " + paymentId));
-        return target(payment, cancelAmount);
-    }
-
     private static CancelTarget target(Payment payment, Money cancelAmount) {
         if (payment.getActiveForceCancelId() != null) {
             throw new PaymentException("CANCEL_IN_PROGRESS",
@@ -216,14 +209,15 @@ public class PaymentCancelTx {
             if (payment.getActiveForceCancelId() != null) {
                 return ApplyResult.IN_PROGRESS;
             }
+            // 잔액 0 과의 금액 비교보다 먼저 본다. 끝난 결제를 불일치로 올리면 거짓 경보가 된다
+            if (payment.getStatus() == PaymentStatus.CANCELED) {
+                return ApplyResult.ALREADY_SETTLED;
+            }
             if (cancelAmount.minorUnit() != payment.getBalanceAmount()) {
                 return ApplyResult.STATE_MISMATCH;
             }
         }
         if (!CANCELABLE.contains(payment.getStatus()) || cancelAmount.minorUnit() > payment.getBalanceAmount()) {
-            if (payment.getStatus() == PaymentStatus.CANCELED && result.alreadyCanceled()) {
-                return ApplyResult.ALREADY_APPLIED;
-            }
             log.error("PG 취소는 성공했으나 장부에 반영할 수 없음 paymentId={} status={} balance={} amount={}",
                     payment.getId(), payment.getStatus(), payment.getBalanceAmount(), cancelAmount.minorUnit());
             return ApplyResult.STATE_MISMATCH;

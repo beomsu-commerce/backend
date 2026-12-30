@@ -35,6 +35,12 @@ public class ForceCancelService {
     /** 취소 타임아웃에 더하는 여유. */
     private static final Duration SEND_MARGIN = Duration.ofSeconds(10);
 
+    /**
+     * 토스 문서의 {@code cancels[].transactionKey} 최대 길이. 이력 사유 열(500자)에는 요청 사유(최대 300자),
+     * 구분 문구, 거래키가 함께 들어간다.
+     */
+    private static final int PG_TRANSACTION_KEY_MAX = 64;
+
     private final ForceCancelRequestRepository repository;
     private final PaymentRepository paymentRepository;
     private final ForceCancelTx tx;
@@ -156,10 +162,11 @@ public class ForceCancelService {
         if (canceled == null || note == null || note.isBlank()) {
             throw new PaymentException("INVALID_RESOLUTION", "취소 여부와 근거를 입력해야 합니다.");
         }
-        if (canceled && (pgTransactionKey == null || pgTransactionKey.isBlank() || pgTransactionKey.length() > 200
+        if (canceled && (pgTransactionKey == null || pgTransactionKey.isBlank() || pgTransactionKey.strip().length() > PG_TRANSACTION_KEY_MAX
                 || canceledAt == null || canceledAt.isAfter(AppClock.now()))) {
             throw new PaymentException("INVALID_RESOLUTION",
-                    "취소됨으로 확정하려면 PG 거래키와 지난 시각의 취소 시각이 필요합니다.");
+                    "취소됨으로 확정하려면 PG 거래키(최대 %d자)와 지난 시각의 취소 시각이 필요합니다."
+                            .formatted(PG_TRANSACTION_KEY_MAX));
         }
         return tx.resolve(requestId, resolver, canceled, note,
                 canceled ? pgTransactionKey.strip() : null, canceledAt);
