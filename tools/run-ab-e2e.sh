@@ -9,7 +9,14 @@ N=${N:-1000}
 JAR=commerce/build/libs/be-commerce-0.0.1-SNAPSHOT.jar
 JAVA="$(/usr/libexec/java_home -v 21)/bin/java"
 PORT=${PORT:-18090}; BASE="http://localhost:$PORT"
-OUT=${OUT:-personalization/docs/runs/$(date +%Y%m%d)-ab-e2e}
+. "$(dirname "$0")/lib/peer-repo.sh"
+# 결과 기본 위치는 personalization 저장소다. OUT 를 직접 주면 그 저장소는 필요 없다.
+OUT=${OUT:-}
+if [ -z "$OUT" ]; then
+  PEER_HINT="결과를 다른 곳에 남기려면 OUT 를 준다" \
+    require_peer PERSONALIZATION_DIR beomsu-commerce/personalization personalization/docs/runs
+  OUT="$PERSONALIZATION_DIR/personalization/docs/runs/$(date +%Y%m%d)-ab-e2e"
+fi
 mkdir -p "$OUT"
 APP=""
 stop() { [ -n "$APP" ] && kill "$APP" 2>/dev/null && wait "$APP" 2>/dev/null || true; APP=""; }

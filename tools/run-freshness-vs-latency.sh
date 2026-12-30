@@ -29,7 +29,14 @@ cd "$(dirname "$0")/.."
 
 STAMP=$(date +%Y%m%d-%H%M%S)
 # OUT_DIR 을 주면 그 디렉터리에 이어 쓴다 — 한 실험을 여러 배치로 나눌 때 표를 하나로 모으려고.
-OUT=${OUT_DIR:-"personalization/docs/runs/${STAMP}-e1-신선도-지연"}
+. tools/lib/peer-repo.sh
+# 결과 기본 위치는 personalization 저장소다. OUT_DIR 를 직접 주면 그 저장소는 필요 없다.
+OUT=${OUT_DIR:-}
+if [ -z "$OUT" ]; then
+  PEER_HINT="결과를 다른 곳에 남기려면 OUT_DIR 를 준다" \
+    require_peer PERSONALIZATION_DIR beomsu-commerce/personalization personalization/docs/runs
+  OUT="$PERSONALIZATION_DIR/personalization/docs/runs/${STAMP}-e1-신선도-지연"
+fi
 RAW="$OUT/raw"
 mkdir -p "$RAW"
 
@@ -284,4 +291,4 @@ echo "== 표 (요약)"
 python3 tools/freshness_report.py "$RAW" | tee "$OUT/summary-table.md"
 echo
 echo "== 원자료: $RAW"
-echo "== 리포트를 $OUT/report.md 에 쓴다 (8절 형식: personalization/docs/03-verification.md)"
+echo "== 리포트를 $OUT/report.md 에 쓴다 (8절 형식: personalization 저장소의 personalization/docs/03-verification.md)"

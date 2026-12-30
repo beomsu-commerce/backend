@@ -1,6 +1,6 @@
 // E1 — 신선도 vs 지연. 이벤트를 일정률로 흘리고, 대기 상한을 바꿔가며 반영률과 지연을 잰다.
 //
-// 이 파일명은 이미 personalization/web/fixtures/exp-freshness.json 의 _harness 에 적혀 있었다.
+// 이 파일명은 이미 personalization 저장소의 personalization/web/fixtures/exp-freshness.json 의 _harness 에 적혀 있었다.
 // 화면이 목으로 그려 둔 비교군(즉시 / 50 / 100 / 200 / 최신까지)과 지표를 그대로 실측으로 채운다.
 //
 // 흐름(VU당 한 반복):

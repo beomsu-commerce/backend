@@ -17,7 +17,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 STAMP=$(date +%Y%m%d-%H%M%S)
-OUT=${OUT_DIR:-personalization/docs/runs/${STAMP}-m7-홈-조립}
+. tools/lib/peer-repo.sh
+# 결과 기본 위치는 personalization 저장소다. OUT_DIR 를 직접 주면 그 저장소는 필요 없다.
+OUT=${OUT_DIR:-}
+if [ -z "$OUT" ]; then
+  PEER_HINT="결과를 다른 곳에 남기려면 OUT_DIR 를 준다" \
+    require_peer PERSONALIZATION_DIR beomsu-commerce/personalization personalization/docs/runs
+  OUT="$PERSONALIZATION_DIR/personalization/docs/runs/${STAMP}-m7-홈-조립"
+fi
 RAW="$OUT/raw"
 mkdir -p "$RAW"
 
@@ -90,7 +97,7 @@ MYSQL=${MYSQL:-"docker exec pay-mysql-1 mysql -N -ubecommerce -pbecommerce becom
 PRODUCT_IDS=$($MYSQL \
   -e "select product_id from products where category_code is not null order by product_id limit 200" 2>/dev/null \
   | tr '\n' ' ')
-[ -n "$PRODUCT_IDS" ] || { echo "카탈로그가 비었다 — promote_products.py --emit-sql --load 를 먼저 돌려라"; exit 1; }
+[ -n "$PRODUCT_IDS" ] || { echo "카탈로그가 비었다 — personalization 저장소에서 python3 personalization/pipeline/promote_products.py --emit-sql --load 를 먼저 돌려라"; exit 1; }
 echo "== 활동에 쓸 실제 상품 id: $(echo $PRODUCT_IDS | wc -w | tr -d ' ')개"
 
 for rules in $RULES_LEVELS; do

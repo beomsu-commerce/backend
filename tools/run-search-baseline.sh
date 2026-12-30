@@ -5,7 +5,8 @@
 # 부하 단계가 아니라 **동시성 단계**라 재기동 없이 한 앱에서 돈다.
 #
 # 전제: 실제 카탈로그가 적재돼 있어야 한다(V55 가 데모 카탈로그를 은퇴시켰다).
-#   python3 personalization/pipeline/promote_products.py --emit-sql --load
+#   (cd "$PERSONALIZATION_DIR" && python3 personalization/pipeline/promote_products.py --emit-sql --load)
+# PERSONALIZATION_DIR 은 beomsu-commerce/personalization 을 clone 한 폴더다. 이 스크립트가 읽지는 않는다.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -28,7 +29,7 @@ command -v k6 >/dev/null || { echo "k6 가 없다"; exit 1; }
 
 ROWS=$(docker exec pay-mysql-1 mysql -N -ubecommerce -pbecommerce becommerce -e "select count(*) from products" 2>/dev/null || echo "?")
 [ "$ROWS" != "?" ] && [ "$ROWS" -gt 1000 ] || {
-  echo "카탈로그가 작다(${ROWS}행) — promote_products.py --emit-sql --load 를 먼저 돌려라"; exit 1; }
+  echo "카탈로그가 작다(${ROWS}행) — personalization 저장소에서 python3 personalization/pipeline/promote_products.py --emit-sql --load 를 먼저 돌려라"; exit 1; }
 echo "== 코퍼스: products ${ROWS}행"
 
 APP=""

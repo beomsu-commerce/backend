@@ -41,7 +41,7 @@
 | 경로 | 무엇 | 왜 여기에 |
 | --- | --- | --- |
 | `commerce/` | 주문·결제·정산 Java 앱 (Gradle 루트) | 이 저장소의 본체. 통째로 떼어낼 수 있게 물리적으로 묶었다 |
-| `commerce/consumer-app/` | 결제 DLT 재처리 소비자 (별도 Gradle 빌드) | commerce의 DLT를 읽는다. commerce를 떼면 같이 간다 |
+| `commerce/consumer-app/` | 결제 이벤트를 프로세스 밖에서 받는 소비자 (별도 Gradle 빌드) | `payment.confirmed`·`payment.canceled`를 읽고 실패분은 DLT로 보낸다. commerce를 떼면 같이 간다 |
 | `media/` | 라이브 커머스·숏폼 (별도 Gradle 하위 프로젝트) | commerce와 같은 jar로 배포한다(별도 서비스 아님). 주문·결제·재고 확정은 두지 않고 commerce의 공개 API만 부른다. 의존 방향과 그 이유는 [ADR-080](docs/adr/ADR-080-media-gradle-submodule.md) |
 | `data/` | 결제 데이터를 분석·정산에 쓸 수 있는 곳까지 옮기는 실험(CDC · Kafka 운영 · 실시간 집계 · 레이크하우스 · 대조, [data/README.md](data/README.md)) | 결제 코어의 스키마 사본을 들고 따로 실행한다. 사본은 `DataSchemaContractMySqlTest`가 마이그레이션과 대조한다 |
 | `docs/` | 설계·ADR·API·ERD | 개인화의 결정도 ADR로 여기에 남는다 |
@@ -81,7 +81,6 @@ node order "주문" "체크아웃 사가" col=c3 row=r2 icon=server
 node pay "결제" "승인 · 취소 · 웹훅" col=c4 row=r2 icon=tabler:credit-card
 node pg "PG" "외부 결제사" col=c5 row=r2 icon=tabler:cloud
 node redis "Redis" "토큰 · 대기열" col=c2 row=r3 icon=logo:redis
-node kafka "Kafka" "외부 소비자용" col=c3 row=r3 icon=logo:apachekafka
 node db "MySQL" "도메인 · Outbox" col=c4 row=r3 icon=storage
 node worker "worker" "복구 · 정산 배치" col=c5 row=r3 icon=tabler:clock
 zone app "Spring Modulith 앱" kind=ours : gate order pay pw
@@ -93,12 +92,10 @@ order -> pw "차감 · 환불" k=sync
 order -> pay "승인" k=sync
 pay -> pg "승인 · 조회" k=sync
 pay -> db k=data
-db -> kafka "발행" k=evt
 worker -> pg "UNKNOWN 조회" k=sync
 worker -> db "확정" k=data
 legend line sync "요청"
 legend line data "쓰기"
-legend line evt "이벤트"
 ```
 
 </details>
@@ -108,9 +105,11 @@ legend line evt "이벤트"
 - 모듈 간 결합은 공개 API와 도메인 이벤트로 제한한다
 - Spring Modulith의 `ModularityTests`가 잘못된 의존성을 빌드 단계에서 찾는다
 - `worker`는 앱과 같은 이미지를 `worker` 프로파일로 띄운 배치 전용 프로세스이다([ADR-029](docs/adr/ADR-029-deployment-unit-vs-service-boundary.md))
-- Kafka 발행은 `kafka` 프로파일에서만 켜진다. 꺼져 있어도 아래 후속 처리는 앱 안에서 그대로 돈다
+- 커밋된 뒤의 이벤트와 DB 변경이 어디로 가는지는 아래 두 그림으로 나눴다
 
-결제 승인·취소 이벤트를 받는 모듈
+### 결제가 끝난 뒤
+
+결제 승인·취소 이벤트를 받는 모듈. Kafka 없이 앱 안에서 돈다.
 
 <!-- archdeck:figure -->
 <a href="README-diagrams/events.svg#gh-light-mode-only"><img alt="결제가 끝난 뒤" src="README-diagrams/events.svg"></a><a href="README-diagrams/events.dark.svg#gh-dark-mode-only" style="display:none"><img alt="결제가 끝난 뒤" src="README-diagrams/events.dark.svg"></a>
@@ -146,6 +145,74 @@ legend line evt "이벤트"
 
 </details>
 <!-- /archdeck:figure -->
+
+### 변경이 퍼지는 길
+
+Kafka를 거치는 경로. `./gradlew -p commerce bootRun` 기본 실행에서는 전부 꺼져 있다.
+
+<!-- archdeck:figure -->
+<a href="README-diagrams/spread.svg#gh-light-mode-only"><img alt="변경이 퍼지는 길" src="README-diagrams/spread.svg"></a><a href="README-diagrams/spread.dark.svg#gh-dark-mode-only" style="display:none"><img alt="변경이 퍼지는 길" src="README-diagrams/spread.dark.svg"></a>
+
+<details><summary>dg</summary>
+
+```dg
+fig spread "변경이 퍼지는 길" box=row
+cols c1 c2 c3 c4
+rows r1 r2 r3 r4 r5
+node app "앱 · worker" "Outbox 발행" col=c1 row=r2 icon=server
+node db "MySQL" "binlog" col=c1 row=r5 icon=storage
+node dbz "Debezium" "커넥터 등록 필요" col=c1 row=r4 icon=tabler:arrows-transfer-down
+node tpay "결제 이벤트" "payment.*" col=c2 row=r1 icon=topic
+node tout "지급 지시" "payout-dispatch" col=c2 row=r2 icon=topic
+node tact "사용자 활동" "user.activity" col=c2 row=r3 icon=topic
+node tcat "상품 변경" "catalog.change" col=c2 row=r4 icon=topic
+node noti "consumer-app" "별도 프로세스" col=c3 row=r1 icon=tabler:bell
+node payout "지급 지시 소비" "share-group 모드" col=c3 row=r2 icon=tabler:calculator
+node ctx "문맥 갱신" "KAFKA · CDC 모드" col=c3 row=r3 icon=server
+node lucene "Lucene 반영" "engine=lucene (기본)" col=c3 row=r4 icon=server
+node engine "엔진 색인기" "ES · OpenSearch 설정" col=c3 row=r5 icon=server
+node dlt "DLT" "재시도 뒤 격리" col=c4 row=r1 icon=sink
+node redis "Redis" "개인화 문맥" col=c4 row=r3 icon=logo:redis
+node index "앱 안 색인" "Lucene" col=c4 row=r4 icon=storage
+node es "검색 엔진" "외부 ES · OpenSearch" col=c4 row=r5 icon=storage
+zone inapp "앱 안 소비자" kind=ours : payout ctx lucene engine
+app -> tpay k=evt
+app -> tout k=evt
+app -> tact "CDC 외 모드" k=evt
+db -> dbz "변경 읽기" k=data
+dbz -> tact "활동 행" k=evt
+dbz -> tcat "상품 · 재고" k=evt
+tpay -> noti k=evt
+tout -> payout k=evt
+tact -> ctx k=evt
+tcat -> lucene k=evt
+tcat -> engine k=evt
+noti -> dlt "처리 실패" k=dlq
+ctx -> redis k=data
+lucene -> index k=data
+engine -> es k=data
+legend line data "DB · 색인"
+legend line evt "이벤트"
+legend line dlq "실패"
+```
+
+</details>
+<!-- /archdeck:figure -->
+
+Kafka를 거치는 경로가 켜지는 조건. 모두 `kafka` 프로파일이 먼저 필요하다. `compose.yaml`의 `--profile app` 스택은 이 프로파일이 기본이다.
+
+| 경로 | 추가 조건 | 꺼져 있을 때 |
+| --- | --- | --- |
+| 결제 이벤트 → `consumer-app` | 별도 프로세스 실행 | 토픽에 쌓이기만 함 |
+| 지급 지시 → share group 소비 | `app.settlement.payout.dispatch.mode=share-group` (기본 `admin`) | 운영자 API로 지급 확정 |
+| 사용자 활동(아웃박스) → 문맥 | `app.personalization.transport=KAFKA` | 기본 `IN_PROCESS`가 앱 안에서 반영. 토픽은 소비자 없이 쌓임 |
+| 사용자 활동(CDC) → 문맥 | `transport=CDC`, [커넥터 등록](cdc/README.md) | `CDC` 모드에서 커넥터가 없으면 문맥이 갱신되지 않음 |
+| 상품·재고 변경 → Lucene | [`register-catalog-connector.json`](cdc/register-catalog-connector.json) 등록 (`cdc.enabled` 기본 `true`, 엔진 기본 `lucene`) | 10분 주기 전체 재색인 |
+| 상품·재고 변경 → ES·OpenSearch | 커넥터 등록, `app.catalog.search.engine=elasticsearch` 또는 `opensearch` | 색인기가 뜨지 않음 |
+
+- Debezium은 compose의 `cdc` 프로필로 띄운다
+- `escrow.released` 토픽도 발행하지만 앱과 `consumer-app`에는 이 토픽의 소비자가 없다. 정산은 같은 이벤트를 앱 안에서 받는다
+- `app.cdc.health.connect-url`을 주면 Debezium 하트비트를 읽는 감시 소비자가 뜬다(기본 꺼짐). 그림에서는 뺐다
 
 주요 모듈
 
@@ -295,6 +362,20 @@ docker compose --profile monitoring up -d prometheus grafana
 
 - 각 실행은 인프라 초기화, 앱 기동, k6 실행, 리포트 생성을 한 번에 수행한다
 - 결과는 `docs/performance/runs/<실행 시각>-<프로파일>/report.md`에 남는다
+
+개인화 측정(`tools/run-*.sh` 일부)은 [personalization](https://github.com/beomsu-commerce/personalization) 저장소를 함께 쓴다. 두 저장소를 나란히 clone하고 상대 위치를 환경 변수로 넘긴다
+
+```bash
+git clone https://github.com/beomsu-commerce/backend.git
+git clone https://github.com/beomsu-commerce/personalization.git
+cd backend
+./gradlew -p commerce bootJar
+docker compose -p pay up -d mysql redis
+PERSONALIZATION_DIR=../personalization bash tools/run-inference-overload.sh
+```
+
+- backend 스크립트는 `PERSONALIZATION_DIR`의 `personalization/docs/runs/`에 결과를 남긴다. `OUT` 또는 `OUT_DIR`을 직접 주면 변수가 필요 없다
+- personalization 스크립트는 `BACKEND_DIR`로 이 저장소의 jar와 도구를 찾는다
 
 ## 문서 읽는 순서
 
