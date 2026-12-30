@@ -19,13 +19,21 @@ public enum Invariant {
             SELECT p.order_no AS ref FROM payments p JOIN orders o ON o.order_no = p.order_no
             WHERE p.status = 'DONE' AND o.status NOT IN ('PAID', 'FAILED') AND p.approved_at < ?"""),
 
-    /** 주문은 PAID 인데 그 주문의 결제 중 승인된 것이 없다. 전액 포인트 주문은 결제 행이 없어 빠진다. */
+    /**
+     * 주문은 PAID 인데 그 주문의 결제 중 승인된 것이 없다. 전액 포인트 주문은 결제 행이 없어 빠진다. 줄을 취소하고 남은
+     * 줄이 0원뿐인 주문은 정상이라 뺀다(ADR-098). 남은 줄의 금액은 {@code Order.remainingPaid} 와 같게 센다.
+     */
     ORDER_PAID_PAYMENT_NOT_DONE("""
             SELECT o.order_no AS ref FROM orders o
             WHERE o.status = 'PAID' AND o.updated_at < ?
               AND EXISTS (SELECT 1 FROM payments p WHERE p.order_no = o.order_no)
               AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_no = o.order_no
-                              AND p.status IN ('DONE', 'PARTIAL_CANCELED'))"""),
+                              AND p.status IN ('DONE', 'PARTIAL_CANCELED'))
+              AND NOT (EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.canceled_at IS NOT NULL)
+                       AND EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.canceled_at IS NULL)
+                       AND (SELECT SUM(i.unit_price * i.quantity
+                                       - CASE WHEN o.coupon_voided THEN 0 ELSE i.coupon_discount END)
+                            FROM order_items i WHERE i.order_id = o.id AND i.canceled_at IS NULL) = 0)"""),
 
     /** 승인된 결제에 원장 승인 분개가 없다. */
     APPROVED_WITHOUT_LEDGER("""
