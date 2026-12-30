@@ -56,6 +56,34 @@ class ResilientPgClientTest {
     }
 
     @Test
+    @DisplayName("취소 조회가 계속 실패하면 서킷이 열려, 회차가 더 돌아도 PG 를 부르지 않음(ADR-099)")
+    void cancelLookupStopsAtOpenCircuit() {
+        AtomicInteger pgCalls = new AtomicInteger();
+        ResilientPgClient client = new ResilientPgClient(new FlakyPgClient() {
+            @Override
+            public PgCancelInquiry lookupCancellation(String paymentKey, String provider) {
+                pgCalls.incrementAndGet();
+                throw new RuntimeException("조회 실패");
+            }
+        });
+        // 배치 한 회차는 조회가 세 번 이어서 실패하면 멈춘다
+        Runnable round = () -> {
+            for (int i = 0; i < 3; i++) {
+                assertThatThrownBy(() -> client.lookupCancellation("pk", null)).isInstanceOf(RuntimeException.class);
+            }
+        };
+
+        for (int i = 0; i < 10; i++) {
+            round.run();
+        }
+
+        assertThat(pgCalls.get()).as("30번 조회에 PG 호출은 서킷이 열릴 때까지").isLessThanOrEqualTo(12);
+        int opened = pgCalls.get();
+        round.run();
+        assertThat(pgCalls.get()).isEqualTo(opened);
+    }
+
+    @Test
     @DisplayName("PG 승인이 예외를 던져도 UNKNOWN(TIMEOUT)으로 돌린다 — 실패로 단정하지 않는다")
     void approveExceptionBecomesUnknown() {
         FlakyPgClient flaky = new FlakyPgClient();

@@ -32,7 +32,7 @@ class OrderQueryServiceTest {
     void setUp() {
         orderRepository = mock(OrderRepository.class);
         paymentService = mock(PaymentService.class);
-        service = new OrderQueryService(orderRepository, paymentService);
+        service = new OrderQueryService(orderRepository, paymentService, mock(CustomerCancelRepository.class));
     }
 
     /** userId 1 소유의 10,000 x 2 = 20,000 짜리 PAID 주문. */
