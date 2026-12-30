@@ -78,7 +78,7 @@ class CompensationAdminServiceTest {
     }
 
     @Test
-    @DisplayName("retry 성공: reopen(PENDING·retryCount 0) 저장 후 attempt가 태스크를 DONE 으로 만들면 true")
+    @DisplayName("retry 성공: reopen(PENDING·retryCount 0) 저장 후 attemptWaiting이 태스크를 DONE 으로 만들면 true")
     void retrySucceeds() {
         CompensationTask t = failedTask();
         found(7L, t);
@@ -92,29 +92,29 @@ class CompensationAdminServiceTest {
             assertThat(t.getRetryCount()).isZero();
             t.markDone();
             return null;
-        }).when(executor).attempt(7L);
+        }).when(executor).attemptWaiting(7L);
 
         boolean ok = service.retry(7L);
 
         assertThat(ok).isTrue();
         // 재무장(행 잠금 아래 전이)이 끝났고, 즉시 시도가 호출됐다.
         verify(executor).reopen(7L);
-        verify(executor).attempt(7L);
+        verify(executor).attemptWaiting(7L);
         verify(executor, never()).recordFailure(anyLong(), anyString());
     }
 
     @Test
-    @DisplayName("retry 재실패: attempt가 예외를 던지면 recordFailure로 흡수하고 false")
+    @DisplayName("retry 재실패: attemptWaiting이 예외를 던지면 recordFailure로 흡수하고 false")
     void retryStillFailsRecordsFailure() {
         CompensationTask t = failedTask();
         found(7L, t);
-        doThrow(new RuntimeException("여전히 PG 장애")).when(executor).attempt(7L);
+        doThrow(new RuntimeException("여전히 PG 장애")).when(executor).attemptWaiting(7L);
 
         boolean ok = service.retry(7L);
 
         assertThat(ok).isFalse();
         verify(executor).reopen(7L);
-        verify(executor).attempt(7L);
+        verify(executor).attemptWaiting(7L);
         verify(executor).recordFailure(eq(7L), anyString());
     }
 
@@ -199,7 +199,7 @@ class CompensationAdminServiceTest {
                         e -> assertThat(e.code()).isEqualTo("COMPENSATION_NOT_FOUND"));
 
         verify(executor, never()).reopen(anyLong());
-        verify(executor, never()).attempt(anyLong());
+        verify(executor, never()).attemptWaiting(anyLong());
         verify(executor, never()).recordFailure(anyLong(), anyString());
     }
 }

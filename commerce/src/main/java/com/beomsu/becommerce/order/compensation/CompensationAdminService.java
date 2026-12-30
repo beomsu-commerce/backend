@@ -39,7 +39,7 @@ public class CompensationAdminService {
      * <p>일부러 {@code @Transactional}을 붙이지 않는다 — {@link CompensationService#processPending()}과
      * 같은 결. 재무장·시도·실패기록을 executor의 per-task 트랜잭션에 위임해, 한 건의 실패
      * (rollback-only)가 이 메서드의 트랜잭션 전체를 오염시키지 않게 한다. 재무장이 먼저 커밋되므로
-     * 이어지는 executor.attempt가 재무장 상태를 본다.
+     * 이어지는 executor.attemptWaiting이 재무장 상태를 본다.
      */
     public boolean retry(Long id) {
         CompensationTask task = repository.findById(id)
@@ -51,7 +51,7 @@ public class CompensationAdminService {
         }
         executor.reopen(id);
         try {
-            executor.attempt(id);
+            executor.attemptWaiting(id);
         } catch (Exception e) {
             // 시도 tx는 롤백됐다(task는 PENDING 유지) → 별도 tx로 실패를 기록한다.
             executor.recordFailure(id, e.getMessage());

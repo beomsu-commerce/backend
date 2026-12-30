@@ -18,6 +18,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.UUID;
@@ -54,6 +55,7 @@ class CompensationAdminRetryMySqlTest {
     @Autowired CompensationExecutor executor;
     @Autowired PaymentRepository paymentRepository;
     @Autowired JdbcTemplate jdbc;
+    @Autowired TransactionTemplate transaction;
     @MockitoSpyBean FakePgClient fakePg;
 
     /** PG 호출에서 일부러 멈추는 스레드가 있어 공용 풀을 쓰지 않는다(코어가 적으면 두 번째 작업이 시작하지 못한다). */
@@ -81,11 +83,11 @@ class CompensationAdminRetryMySqlTest {
     @Test
     @DisplayName("FAILED 태스크를 동시에 재시도하면 하나만 통과하고 환불은 한 번이다")
     void concurrentRetriesPassOnlyOnce() throws Exception {
-        for (int round = 0; round < 5; round++) {
+        for (int round = 0; round < 20; round++) {
             String orderNo = paidOrder();
             long taskId = failedTask(orderNo);
             onCancel(orderNo, invocation -> {
-                Thread.sleep(300);
+                Thread.sleep(100);
                 return invocation.callRealMethod();
             });
             CountDownLatch start = new CountDownLatch(1);
@@ -143,6 +145,40 @@ class CompensationAdminRetryMySqlTest {
         batch.get(30, TimeUnit.SECONDS);
         assertRefundedOnce(orderNo);
         assertThat(statusOf(taskId)).isEqualTo("DONE");
+    }
+
+    @Test
+    @DisplayName("재무장 직후 다른 트랜잭션이 행을 잠깐 쥐어도 수동 재시도의 시도는 건너뛰지 않는다")
+    void manualAttemptWaitsForShortLock() throws Exception {
+        String orderNo = paidOrder();
+        long taskId = task(orderNo);
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        var holder = CompletableFuture.runAsync(() -> transaction.executeWithoutResult(status -> {
+            jdbc.queryForObject("select id from compensation_tasks where id = ? for update", Long.class, taskId);
+            locked.countDown();
+            await(release);
+        }), pool);
+        assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+
+        var attempting = CompletableFuture.runAsync(() -> executor.attemptWaiting(taskId), pool);
+        Thread.sleep(500);
+        assertThat(attempting).as("잠금이 풀리기를 기다린다").isNotDone();
+        release.countDown();
+
+        holder.get(10, TimeUnit.SECONDS);
+        attempting.get(30, TimeUnit.SECONDS);
+        assertThat(statusOf(taskId)).isEqualTo("DONE");
+        assertRefundedOnce(orderNo);
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            latch.await(30, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
     }
 
     private static Answer<Object> blockedUntil(CountDownLatch entered, CountDownLatch release) {

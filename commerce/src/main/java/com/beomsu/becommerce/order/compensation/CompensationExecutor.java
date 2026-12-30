@@ -46,8 +46,8 @@ public class CompensationExecutor {
     /**
      * 태스크 1건 실행. 이미 PENDING이 아니면(멱등) 아무 것도 하지 않는다.
      *
-     * <p>배치와 어드민 재시도가 같은 태스크를 동시에 집을 수 있어, 행을 잠그고 시작한다. 다른 트랜잭션이 처리
-     * 중이면 기다리지 않고 넘어간다. 잠금은 PG 호출이 끝나고 결과가 커밋될 때까지 유지된다.
+     * <p>배치와 어드민 재시도가 같은 태스크를 동시에 집을 수 있어, 행을 잠그고 시작한다. 배치가 부르는 이 메서드는
+     * 다른 트랜잭션이 행을 쥐고 있으면 기다리지 않고 넘어간다(다음 주기가 다시 본다). 잠금은 PG 호출이 끝나고 결과가 커밋될 때까지 유지된다.
      *
      * <p>망취소 성공 → DONE(SUCCEEDED). <b>이미 취소된 결제</b>(PAYMENT_ALREADY_SETTLED) → 보상 완료로 DONE.
      * <b>승인 실패 확정뿐</b>(PAYMENT_APPROVAL_FAILED) → 취소할 원거래가 없으므로 DONE(사유를 남긴다).
@@ -61,7 +61,20 @@ public class CompensationExecutor {
      */
     @Transactional
     public void attempt(Long taskId) {
-        CompensationTask task = repository.findByIdSkipLocked(taskId).orElse(null);
+        cancelIfPending(repository.findByIdSkipLocked(taskId).orElse(null));
+    }
+
+    /**
+     * 수동 재시도의 1회 실행. {@link #attempt}와 같되 행 잠금을 <b>기다린다</b>. 재무장 직후에는 거절될 동시 요청이
+     * 상태를 확인하려고 행을 잠깐 잠근다. 이때 건너뛰면 통과한 요청이 아무 것도 보내지 않고 끝난다.
+     * 배치가 먼저 집었으면 끝날 때까지 기다린 뒤 결과를 본다.
+     */
+    @Transactional
+    public void attemptWaiting(Long taskId) {
+        cancelIfPending(repository.findByIdForUpdate(taskId).orElse(null));
+    }
+
+    private void cancelIfPending(CompensationTask task) {
         if (task == null || task.getStatus() != CompensationStatus.PENDING) {
             return; // 없거나, 처리 중이거나, 이미 처리됨
         }
