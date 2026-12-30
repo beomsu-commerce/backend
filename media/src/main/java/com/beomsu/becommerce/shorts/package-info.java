@@ -23,7 +23,7 @@
  *
  * <p>{@link com.beomsu.becommerce.shorts.web.ShortsFeedController}가 READY 숏폼만 id
  * 내림차순(최신순)으로 커서 페이지네이션해 내준다(R26) — 비로그인도 호출할 수 있게
- * {@code SecurityConfig}가 이 경로만 예외로 연다. 세로 스와이프·프리페치 화면은 apps/web에 있다.
+ * {@code SecurityConfig}가 이 경로만 예외로 연다. 세로 스와이프·프리페치 화면은 web 저장소에 있다.
  *
  * <p>업로드 완료(UPLOADED)는 {@link com.beomsu.becommerce.shorts.ShortUploadedEvent}로 Outbox에
  * 적재되고(R23, ADR-002와 같은 구조), {@link com.beomsu.becommerce.shorts.ShortsTranscodeListener}가

@@ -5,7 +5,7 @@
 
 따로 두는 이유:
 
-- ADR 68편은 결정 단위라 "지금 뭐가 남았는지"가 안 보인다.
+- ADR 94편은 결정 단위라 "지금 뭐가 남았는지"가 안 보인다.
 - 이슈는 닫히면 목록에서 사라진다.
 - 읽는 사람이 현재 상태를 한 화면에서 복원할 수 있어야 한다.
 
@@ -125,7 +125,7 @@
 | 알고 싶은 것 | 확인하는 곳 |
 |---|---|
 | 지금 무엇이 열려 있는가 | 이 문서의 「열린 것」 |
-| 왜 그렇게 정했는가 | [ADR](adr/) 65편, 상태가 `채택`·`기각`·`미결` 중 하나 |
+| 왜 그렇게 정했는가 | [ADR](adr/) 94편, 상태가 `채택`·`기각`·`미결` 중 하나 |
 | 실제로 무엇을 확인했는가 | [`performance/`](performance/README.md) · [`../personalization/docs/runs/`](https://github.com/beomsu-commerce/personalization/tree/main/personalization/docs/runs), 원자료와 재현 명령 |
 | 언제 끝날 것으로 봤는가 | 이슈·PR 본문의 「작업 상태」(예상 시간 · 실제 시간 · 불확실성) |
 | 사용자에게 무엇이 나갔는가 | [`../CHANGELOG.md`](../CHANGELOG.md) |
