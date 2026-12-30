@@ -22,6 +22,8 @@ class LineCancelErrorStatusTest {
             "LINE_ALREADY_CANCELED, 409",
             "COUPON_REFUND_NEGATIVE, 409",
             "COUPON_NOT_FOUND, 404",
+            "COMPENSATION_NOT_FOUND, 404",
+            "INVALID_STATE_TRANSITION, 409",
             "LINE_CANCEL_ONLY, 400",
             "SELLER_MIXED, 400",
             "COUPON_MIN_ORDER_NOT_MET, 400",

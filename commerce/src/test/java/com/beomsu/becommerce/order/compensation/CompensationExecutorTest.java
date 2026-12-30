@@ -55,7 +55,7 @@ class CompensationExecutorTest {
     @DisplayName("attempt 성공: 망취소 호출 + 태스크 DONE + success 계측")
     void attemptSuccess() {
         CompensationTask task = pendingTask();
-        when(repository.findById(1L)).thenReturn(Optional.of(task));
+        when(repository.findByIdSkipLocked(1L)).thenReturn(Optional.of(task));
 
         executor.attempt(1L);
 
@@ -69,7 +69,7 @@ class CompensationExecutorTest {
     @DisplayName("PAYMENT_ALREADY_SETTLED: 결제는 있는데 취소 불가 상태 → 이미 보상됨으로 DONE")
     void attemptAlreadySettledIsIdempotentDone() {
         CompensationTask task = pendingTask();
-        when(repository.findById(1L)).thenReturn(Optional.of(task));
+        when(repository.findByIdSkipLocked(1L)).thenReturn(Optional.of(task));
         doThrow(new PaymentException("PAYMENT_ALREADY_SETTLED", "이미 취소됐거나 취소할 수 없는 상태입니다: ord-1"))
                 .when(paymentService).cancelByOrderNo(anyString(), any(Money.class), anyString());
 
@@ -83,7 +83,7 @@ class CompensationExecutorTest {
     @DisplayName("PAYMENT_NOT_FOUND: 결제가 아예 없다 → 확정하지 않고 운영자에게 넘긴다")
     void attemptPaymentNotFoundIsEscalatedNotCompleted() {
         CompensationTask task = pendingTask();
-        when(repository.findById(1L)).thenReturn(Optional.of(task));
+        when(repository.findByIdSkipLocked(1L)).thenReturn(Optional.of(task));
         doThrow(new PaymentException("PAYMENT_NOT_FOUND", "취소할 결제를 찾을 수 없습니다: ord-1"))
                 .when(paymentService).cancelByOrderNo(anyString(), any(Money.class), anyString());
 
@@ -99,7 +99,7 @@ class CompensationExecutorTest {
     @DisplayName("PAYMENT_UNRESOLVED: 결제가 아직 미확정 → 보류(PENDING 유지, retryCount 불변, SKIPPED_UNRESOLVED)")
     void attemptUnresolvedHoldsPendingWithoutConsumingRetryBudget() {
         CompensationTask task = pendingTask();
-        when(repository.findById(1L)).thenReturn(Optional.of(task));
+        when(repository.findByIdSkipLocked(1L)).thenReturn(Optional.of(task));
         doThrow(new PaymentException("PAYMENT_UNRESOLVED",
                 "결제 결과가 확정되지 않아 취소할 수 없습니다(미확정 결제 존재): ord-1"))
                 .when(paymentService).cancelByOrderNo(anyString(), any(Money.class), anyString());
@@ -118,7 +118,7 @@ class CompensationExecutorTest {
     @DisplayName("읽기 타임아웃(전송 후 응답 미수신) → PENDING + lastOutcome=OUTCOME_UNKNOWN")
     void attemptReadTimeoutRecordsOutcomeUnknown() {
         CompensationTask task = pendingTask();
-        when(repository.findById(1L)).thenReturn(Optional.of(task));
+        when(repository.findByIdSkipLocked(1L)).thenReturn(Optional.of(task));
         // 취소 읽기 타임아웃은 payment 모듈이 CANCEL_OUTCOME_UNKNOWN 으로 번역해 넘긴다(모듈 경계).
         doThrow(new PaymentException("CANCEL_OUTCOME_UNKNOWN", "Read timed out"))
                 .when(paymentService).cancelByOrderNo(anyString(), any(Money.class), anyString());
@@ -134,7 +134,7 @@ class CompensationExecutorTest {
     @DisplayName("연결 실패(요청 바이트 미전송) → PENDING + lastOutcome=FAILED_DEFINITE")
     void attemptConnectFailureRecordsDefinite() {
         CompensationTask task = pendingTask();
-        when(repository.findById(1L)).thenReturn(Optional.of(task));
+        when(repository.findByIdSkipLocked(1L)).thenReturn(Optional.of(task));
         // 연결 실패는 payment 모듈이 CANCEL_CONNECT_FAILED 로 번역해 넘긴다(모듈 경계).
         doThrow(new PaymentException("CANCEL_CONNECT_FAILED", "연결 거부"))
                 .when(paymentService).cancelByOrderNo(anyString(), any(Money.class), anyString());
@@ -165,7 +165,7 @@ class CompensationExecutorTest {
                 .thenThrow(new HttpServerErrorException(HttpStatus.INTERNAL_SERVER_ERROR));
 
         CompensationTask task = CompensationTask.networkCancel("ord-9", 10_000, "재고 부족");
-        when(repository.findById(1L)).thenReturn(Optional.of(task));
+        when(repository.findByIdSkipLocked(1L)).thenReturn(Optional.of(task));
         CompensationExecutor realExecutor = new CompensationExecutor(repository, realService, meterRegistry);
 
         realExecutor.attempt(1L);
@@ -196,7 +196,7 @@ class CompensationExecutorTest {
         when(paymentRepository.findFirstByOrderNoAndStatusIn("ord-8", PaymentCancelTx.CANCELABLE))
                 .thenReturn(Optional.of(payment));
         CompensationTask task = CompensationTask.networkCancel("ord-8", 10_000, "재고 부족");
-        when(repository.findById(1L)).thenReturn(Optional.of(task));
+        when(repository.findByIdSkipLocked(1L)).thenReturn(Optional.of(task));
 
         new CompensationExecutor(repository, realService, meterRegistry).attempt(1L);
 
@@ -211,7 +211,7 @@ class CompensationExecutorTest {
     @DisplayName("catch-all 실패(분류 불가) → lastOutcome 을 단정하지 않는다(null, 미분류)")
     void recordFailureCatchAllLeavesOutcomeNull() {
         CompensationTask task = pendingTask();
-        when(repository.findById(1L)).thenReturn(Optional.of(task));
+        when(repository.findByIdSkipLocked(1L)).thenReturn(Optional.of(task));
 
         executor.recordFailure(1L, "분류할 수 없는 오류");
 
@@ -223,7 +223,7 @@ class CompensationExecutorTest {
     /** 취소 시도마다 주어진 코드의 결제 예외를 차례로 던지고, 그만큼 실행한다. */
     private CompensationTask attempts(String... codes) {
         CompensationTask task = pendingTask();
-        when(repository.findById(1L)).thenReturn(Optional.of(task));
+        when(repository.findByIdSkipLocked(1L)).thenReturn(Optional.of(task));
         for (String code : codes) {
             doThrow(new PaymentException(code, code))
                     .when(paymentService).cancelByOrderNo(anyString(), any(Money.class), anyString());
@@ -257,7 +257,8 @@ class CompensationExecutorTest {
     @Test
     @DisplayName("결과 모름 뒤 재무장하고 분류 불가 실패가 와도 OUTCOME_UNKNOWN 유지")
     void unknownSurvivesReopenAndCatchAll() {
-        CompensationTask task = attempts("CANCEL_OUTCOME_UNKNOWN");
+        CompensationTask task = attempts("CANCEL_OUTCOME_UNKNOWN", "CANCEL_CONNECT_FAILED",
+                "CANCEL_CONNECT_FAILED", "CANCEL_CONNECT_FAILED", "CANCEL_CONNECT_FAILED");
 
         task.reopen();
         assertThat(task.getLastOutcome()).isEqualTo(CompensationOutcome.OUTCOME_UNKNOWN);
@@ -289,7 +290,7 @@ class CompensationExecutorTest {
     @DisplayName("PAYMENT_APPROVAL_FAILED: 승인 실패 확정만 존재 → DONE, 사유에 '승인 실패'")
     void attemptApprovalFailedOnlyIsDoneWithReason() {
         CompensationTask task = pendingTask();
-        when(repository.findById(1L)).thenReturn(Optional.of(task));
+        when(repository.findByIdSkipLocked(1L)).thenReturn(Optional.of(task));
         doThrow(new PaymentException("PAYMENT_APPROVAL_FAILED",
                 "승인 실패 확정 — 취소할 원거래 없음: ord-1"))
                 .when(paymentService).cancelByOrderNo(anyString(), any(Money.class), anyString());
@@ -305,7 +306,7 @@ class CompensationExecutorTest {
     @DisplayName("PAYMENT_APPROVAL_FAILED(EXPIRED 등, 승인 실패 아님) → DONE, 사유에 실제 상태·'승인 실패' 없음")
     void attemptExpiredOnlyIsDoneWithoutApprovalFailedWording() {
         CompensationTask task = pendingTask();
-        when(repository.findById(1L)).thenReturn(Optional.of(task));
+        when(repository.findByIdSkipLocked(1L)).thenReturn(Optional.of(task));
         doThrow(new PaymentException("PAYMENT_APPROVAL_FAILED",
                 "승인된 원거래 없음(상태: EXPIRED): ord-1"))
                 .when(paymentService).cancelByOrderNo(anyString(), any(Money.class), anyString());
@@ -321,7 +322,7 @@ class CompensationExecutorTest {
     @DisplayName("그 외 예외: 그대로 전파(트랜잭션 롤백) + 태스크는 DONE되지 않음")
     void attemptOtherErrorPropagatesAndKeepsPending() {
         CompensationTask task = pendingTask();
-        when(repository.findById(1L)).thenReturn(Optional.of(task));
+        when(repository.findByIdSkipLocked(1L)).thenReturn(Optional.of(task));
         doThrow(new RuntimeException("PG 취소 호출 실패"))
                 .when(paymentService).cancelByOrderNo(anyString(), any(Money.class), anyString());
 
@@ -337,7 +338,7 @@ class CompensationExecutorTest {
     void attemptNonPendingIsNoop() {
         CompensationTask task = pendingTask();
         task.markDone();
-        when(repository.findById(1L)).thenReturn(Optional.of(task));
+        when(repository.findByIdSkipLocked(1L)).thenReturn(Optional.of(task));
 
         executor.attempt(1L);
 
@@ -348,7 +349,7 @@ class CompensationExecutorTest {
     @DisplayName("recordFailure: retryCount++ · nextAttemptAt 미래 · status PENDING · save")
     void recordFailureBacksOffAndStaysPending() {
         CompensationTask task = pendingTask();
-        when(repository.findById(1L)).thenReturn(Optional.of(task));
+        when(repository.findByIdSkipLocked(1L)).thenReturn(Optional.of(task));
 
         Instant before = Instant.now();
         executor.recordFailure(1L, "일시 오류");
@@ -364,7 +365,7 @@ class CompensationExecutorTest {
     @DisplayName("recordFailure 소진: maxRetries 도달 시 FAILED + exhausted 계측")
     void recordFailureExhaustsToFailed() {
         CompensationTask task = pendingTask(); // maxRetries=5
-        when(repository.findById(1L)).thenReturn(Optional.of(task));
+        when(repository.findByIdSkipLocked(1L)).thenReturn(Optional.of(task));
 
         for (int i = 0; i < 5; i++) {
             executor.recordFailure(1L, "계속 실패");
@@ -373,5 +374,25 @@ class CompensationExecutorTest {
         assertThat(task.getStatus()).isEqualTo(CompensationStatus.FAILED);
         assertThat(task.isExhausted()).isTrue();
         assertThat(meterRegistry.find("compensation.exhausted").counter().count()).isEqualTo(1.0);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"DONE", "FAILED"})
+    @DisplayName("recordFailure: 그사이 닫힌 태스크는 건드리지 않는다 — PENDING 으로 되돌리면 환불이 다시 나간다(#566)")
+    void recordFailureIgnoresClosedTask(String status) {
+        CompensationTask task = pendingTask();
+        if (status.equals("DONE")) {
+            task.markDone();
+        } else {
+            task.markNotRetryable("재시도 불가");
+        }
+        int retryCount = task.getRetryCount();
+        when(repository.findById(1L)).thenReturn(Optional.of(task));
+        when(repository.findByIdSkipLocked(1L)).thenReturn(Optional.of(task));
+
+        executor.recordFailure(1L, "겹친 시도의 늦은 실패");
+
+        assertThat(task.getStatus().name()).isEqualTo(status);
+        assertThat(task.getRetryCount()).isEqualTo(retryCount);
     }
 }

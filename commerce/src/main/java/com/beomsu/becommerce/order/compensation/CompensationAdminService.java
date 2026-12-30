@@ -10,7 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 보상 태스크 운영 어드민 — 소진(FAILED)된 태스크를 조회하고 수동 재시도한다.
  *
  * <p>자동 재시도를 소진해 {@link CompensationStatus#FAILED}가 된 건은 스케줄러가 더 손대지 않는다.
- * 근본 원인을 고친 뒤 운영이 이 서비스로 태스크를 재무장({@link CompensationTask#reopen()})하고
+ * 근본 원인을 고친 뒤 운영이 이 서비스로 FAILED 태스크를 재무장({@link CompensationTask#reopen()})하고
  * 즉시 한 번 시도한다.
  */
 @Service
@@ -29,22 +29,27 @@ public class CompensationAdminService {
     }
 
     /**
-     * 태스크를 재무장한 뒤 즉시 1회 시도한다. 시도 뒤 태스크가 DONE 일 때만 true 다. 실행기는 서킷 거절·
+     * FAILED 태스크를 재무장한 뒤 즉시 1회 시도한다. 시도 뒤 태스크가 DONE 일 때만 true 다. 실행기는 서킷 거절·
      * 연결 실패·결과 모름·결제 미확정 등을 예외 없이 처리하므로, 예외가 없다는 것만으로는 환불이 끝났다고
      * 볼 수 없다. 예외가 올라오면 실패를 기록하고 false.
      *
+     * <p>태스크가 없으면 {@code COMPENSATION_NOT_FOUND}(404), FAILED 가 아니면
+     * {@code INVALID_STATE_TRANSITION}(409) {@link CompensationException}. PENDING 은 배치가 처리하므로 거절한다.
+     *
      * <p>일부러 {@code @Transactional}을 붙이지 않는다 — {@link CompensationService#processPending()}과
-     * 같은 결. reopen 저장·시도·실패기록을 executor의 per-task 트랜잭션에 위임해, 한 건의 실패
-     * (rollback-only)가 이 메서드의 트랜잭션 전체를 오염시키지 않게 한다. {@code repository.saveAndFlush}는
-     * 자체 트랜잭션으로 PENDING 재무장을 먼저 커밋(flush 강제)해, 이어지는 executor.attempt가 재무장 상태를 본다.
+     * 같은 결. 재무장·시도·실패기록을 executor의 per-task 트랜잭션에 위임해, 한 건의 실패
+     * (rollback-only)가 이 메서드의 트랜잭션 전체를 오염시키지 않게 한다. 재무장이 먼저 커밋되므로
+     * 이어지는 executor.attempt가 재무장 상태를 본다.
      */
     public boolean retry(Long id) {
-        CompensationTask task = repository.findById(id).orElse(null);
-        if (task == null) {
-            return false;
+        CompensationTask task = repository.findById(id)
+                .orElseThrow(() -> CompensationException.notFound(id));
+        // 잠금 없이 먼저 거른다. 배치가 처리 중인 PENDING 태스크는 행이 PG 응답까지 잠겨 있어 기다리지 않고 거절한다.
+        // 동시 요청을 가르는 판정은 executor.reopen 이 행을 잠그고 다시 한다.
+        if (task.getStatus() != CompensationStatus.FAILED) {
+            throw CompensationException.notRetryable(task.getStatus());
         }
-        task.reopen();
-        repository.saveAndFlush(task);
+        executor.reopen(id);
         try {
             executor.attempt(id);
         } catch (Exception e) {

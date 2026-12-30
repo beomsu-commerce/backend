@@ -2,12 +2,14 @@ package com.beomsu.becommerce.order.compensation;
 
 import com.beomsu.becommerce.payment.PaymentException;
 import com.beomsu.becommerce.payment.PaymentService;
+import com.beomsu.becommerce.shared.DomainException;
 import com.beomsu.becommerce.shared.Money;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import org.springframework.data.domain.Page;
@@ -20,6 +22,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -48,6 +51,13 @@ class CompensationAdminServiceTest {
         return t;
     }
 
+    /** 잠금 조회를 포함해 id 조회가 모두 같은 태스크를 돌려주게 한다. */
+    private void found(long id, CompensationTask t) {
+        when(repository.findById(id)).thenReturn(Optional.of(t));
+        when(repository.findByIdForUpdate(id)).thenReturn(Optional.of(t));
+        when(repository.findByIdSkipLocked(id)).thenReturn(Optional.of(t));
+    }
+
     @Test
     @DisplayName("list(FAILED): 상태별 태스크 페이지를 뷰로 매핑한다")
     void listMapsToView() {
@@ -71,7 +81,11 @@ class CompensationAdminServiceTest {
     @DisplayName("retry 성공: reopen(PENDING·retryCount 0) 저장 후 attempt가 태스크를 DONE 으로 만들면 true")
     void retrySucceeds() {
         CompensationTask t = failedTask();
-        when(repository.findById(7L)).thenReturn(Optional.of(t));
+        found(7L, t);
+        doAnswer(invocation -> {
+            t.reopen();
+            return null;
+        }).when(executor).reopen(7L);
         doAnswer(invocation -> {
             // 재무장이 저장된 상태(PENDING·retryCount 0)에서 시도한다.
             assertThat(t.getStatus()).isEqualTo(CompensationStatus.PENDING);
@@ -83,8 +97,8 @@ class CompensationAdminServiceTest {
         boolean ok = service.retry(7L);
 
         assertThat(ok).isTrue();
-        // 재무장이 저장됐고, 즉시 시도가 호출됐다.
-        verify(repository).saveAndFlush(t);
+        // 재무장(행 잠금 아래 전이)이 끝났고, 즉시 시도가 호출됐다.
+        verify(executor).reopen(7L);
         verify(executor).attempt(7L);
         verify(executor, never()).recordFailure(anyLong(), anyString());
     }
@@ -93,13 +107,13 @@ class CompensationAdminServiceTest {
     @DisplayName("retry 재실패: attempt가 예외를 던지면 recordFailure로 흡수하고 false")
     void retryStillFailsRecordsFailure() {
         CompensationTask t = failedTask();
-        when(repository.findById(7L)).thenReturn(Optional.of(t));
+        found(7L, t);
         doThrow(new RuntimeException("여전히 PG 장애")).when(executor).attempt(7L);
 
         boolean ok = service.retry(7L);
 
         assertThat(ok).isFalse();
-        verify(repository).saveAndFlush(t);
+        verify(executor).reopen(7L);
         verify(executor).attempt(7L);
         verify(executor).recordFailure(eq(7L), anyString());
     }
@@ -110,7 +124,7 @@ class CompensationAdminServiceTest {
         if (failure != null) {
             doThrow(failure).when(paymentService).cancelByOrderNo(anyString(), any(Money.class), anyString());
         }
-        when(repository.findById(7L)).thenReturn(Optional.of(task));
+        found(7L, task);
         CompensationExecutor real = new CompensationExecutor(repository, paymentService, new SimpleMeterRegistry());
         return new CompensationAdminService(repository, real).retry(7L);
     }
@@ -137,15 +151,54 @@ class CompensationAdminServiceTest {
         assertThat(t.getStatus()).isEqualTo(CompensationStatus.DONE);
     }
 
+    @ParameterizedTest
+    @EnumSource(value = CompensationStatus.class, names = "FAILED", mode = EnumSource.Mode.EXCLUDE)
+    @DisplayName("retry: FAILED 가 아니면 409 코드로 거절하고 환불을 다시 보내지 않는다(#566)")
+    void retryRejectsNonFailed(CompensationStatus status) {
+        CompensationTask t = CompensationTask.networkCancel("ord-1", 4_000, "부분 취소");
+        if (status == CompensationStatus.DONE) {
+            t.markDone();
+        }
+        assertThat(t.getStatus()).isEqualTo(status);
+        PaymentService paymentService = mock(PaymentService.class);
+        found(7L, t);
+        CompensationExecutor real = new CompensationExecutor(repository, paymentService, new SimpleMeterRegistry());
+
+        assertThatThrownBy(() -> new CompensationAdminService(repository, real).retry(7L))
+                .isInstanceOfSatisfying(DomainException.class,
+                        e -> assertThat(e.code()).isEqualTo("INVALID_STATE_TRANSITION"));
+
+        verifyNoInteractions(paymentService);
+        assertThat(t.getStatus()).isEqualTo(status);
+    }
+
     @Test
-    @DisplayName("retry: 없는 id는 false, 아무 것도 하지 않는다")
-    void retryUnknownIdIsFalse() {
+    @DisplayName("retry: 잠금 전에 본 상태가 FAILED 여도 잠근 뒤 아니면 거절한다(동시 재시도)")
+    void retryRechecksUnderLock() {
+        CompensationTask before = failedTask();
+        CompensationTask locked = CompensationTask.networkCancel("ord-1", 4_000, "부분 취소");   // 그사이 PENDING
+        PaymentService paymentService = mock(PaymentService.class);
+        when(repository.findById(7L)).thenReturn(Optional.of(before));
+        when(repository.findByIdForUpdate(7L)).thenReturn(Optional.of(locked));
+        CompensationExecutor real = new CompensationExecutor(repository, paymentService, new SimpleMeterRegistry());
+
+        assertThatThrownBy(() -> new CompensationAdminService(repository, real).retry(7L))
+                .isInstanceOfSatisfying(DomainException.class,
+                        e -> assertThat(e.code()).isEqualTo("INVALID_STATE_TRANSITION"));
+
+        verifyNoInteractions(paymentService);
+    }
+
+    @Test
+    @DisplayName("retry: 없는 id는 404 코드로 거절하고 아무 것도 하지 않는다")
+    void retryUnknownIdIsNotFound() {
         when(repository.findById(99L)).thenReturn(Optional.empty());
 
-        boolean ok = service.retry(99L);
+        assertThatThrownBy(() -> service.retry(99L))
+                .isInstanceOfSatisfying(DomainException.class,
+                        e -> assertThat(e.code()).isEqualTo("COMPENSATION_NOT_FOUND"));
 
-        assertThat(ok).isFalse();
-        verify(repository, never()).save(any());
+        verify(executor, never()).reopen(anyLong());
         verify(executor, never()).attempt(anyLong());
         verify(executor, never()).recordFailure(anyLong(), anyString());
     }

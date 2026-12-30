@@ -31,6 +31,7 @@
 | 400 | `INVALID_INSTALLMENT` | 할부 개월이 범위 밖(0 또는 1~12)이거나 카드 몫이 5만원 미만인데 할부를 요청 |
 | 409 | `BILLING_KEY_REVOKED` | 폐기된 빌링키로 구독 생성 시도. 카드가 죽었거나 이미 해지된 결제 수단 |
 | 404 | `PAYMENT_NOT_FOUND` / `ORDER_NOT_FOUND` | 대상 없음 |
+| 404 | `COMPENSATION_NOT_FOUND` | 수동 재시도할 보상 태스크 없음 |
 | 409 | `IDEMPOTENT_REQUEST_PROCESSING` | 같은 멱등키의 이전 요청이 아직 처리 중. 클라이언트는 잠시 후 같은 키로 재시도. 이전 요청이 도중에 죽었으면 처리권 만료(기본 3분) 뒤 같은 키 재요청 하나가 넘겨받아 다시 실행(#369) |
 | 409 | `INVALID_STATE_TRANSITION` | 상태머신 위반(예: CANCELED 건 승인 시도) |
 | 409 | `ORDER_ALREADY_PAID` | 앞선 시도가 실제로는 승인돼 있었음. 재시도 없이 주문 내역 확인 |
@@ -291,8 +292,8 @@
 | POST | `/admin/reconciliations/{id}/resolve` | 수기 대사 확정 `{"resolution": "MATCHED_MANUALLY", "note": "..."}` |
 | GET | `/admin/dlq` | DLQ 메시지 조회 |
 | POST | `/admin/dlq/{id}/retry` | DLQ 재처리 |
-| GET | `/admin/compensations?status=MANUAL` | 보상 실패 수동 처리 큐 |
-| POST | `/admin/compensations/{id}/retry` | 보상 태스크 수동 재시도. 응답 `{"id": 1, "retried": true}`의 `retried`는 보상이 끝난(`DONE`) 경우만 `true`. 없는 id, 서킷 거절, 연결 실패, 결과 모름, 결제 미확정은 `false` |
+| GET | `/admin/compensations?status=FAILED` | 보상 실패 수동 처리 큐. `status`는 `PENDING`, `DONE`, `FAILED`이고 생략하면 `FAILED` |
+| POST | `/admin/compensations/{id}/retry` | `FAILED` 보상 태스크 수동 재시도. 응답 `{"id": 1, "retried": true}`의 `retried`는 보상이 끝난(`DONE`) 경우만 `true`. 서킷 거절, 연결 실패, 결과 모름, 결제 미확정은 `false`. 없는 id는 404 `COMPENSATION_NOT_FOUND`. `PENDING`(배치가 처리)과 `DONE`은 409 `INVALID_STATE_TRANSITION`. 동시에 요청하면 하나만 통과하고 나머지는 409 |
 | GET | `/admin/orders/{orderNo}/narrative` | 이 주문에 무슨 일이 있었는지 한 문단으로. 읽기 전용, 못 만들면 204. 기본은 모델 없는 템플릿(18 문서) |
 | POST | `/admin/orders/{orderNo}/narrative/compare` | 두 서술을 출처를 가린 채 제시(A/B, 순서 무작위). 비교할 게 없으면 204 |
 | POST | `/admin/orders/narrative/compare/{id}` | 선택 `{"choice": "A"\|"B"\|"TIE"}`. 고른 뒤에야 출처 공개 |

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class CompensationTaskTest {
 
@@ -70,6 +71,19 @@ class CompensationTaskTest {
         CompensationTask t = task();
         t.markDone();
         assertThat(t.getStatus()).isEqualTo(CompensationStatus.DONE);
+    }
+
+    @Test
+    @DisplayName("reopen: FAILED 가 아니면 거절하고 상태를 바꾸지 않는다(#566)")
+    void reopenRejectsNonFailedTask() {
+        CompensationTask pending = task();
+        CompensationTask done = task();
+        done.markDone();
+
+        assertThatThrownBy(pending::reopen).isInstanceOf(CompensationException.class);
+        assertThatThrownBy(done::reopen).isInstanceOf(CompensationException.class);
+        assertThat(pending.getStatus()).isEqualTo(CompensationStatus.PENDING);
+        assertThat(done.getStatus()).isEqualTo(CompensationStatus.DONE);
     }
 
     @Test

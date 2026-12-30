@@ -46,6 +46,9 @@ public class CompensationExecutor {
     /**
      * 태스크 1건 실행. 이미 PENDING이 아니면(멱등) 아무 것도 하지 않는다.
      *
+     * <p>배치와 어드민 재시도가 같은 태스크를 동시에 집을 수 있어, 행을 잠그고 시작한다. 다른 트랜잭션이 처리
+     * 중이면 기다리지 않고 넘어간다. 잠금은 PG 호출이 끝나고 결과가 커밋될 때까지 유지된다.
+     *
      * <p>망취소 성공 → DONE(SUCCEEDED). <b>이미 취소된 결제</b>(PAYMENT_ALREADY_SETTLED) → 보상 완료로 DONE.
      * <b>승인 실패 확정뿐</b>(PAYMENT_APPROVAL_FAILED) → 취소할 원거래가 없으므로 DONE(사유를 남긴다).
      * <b>결제가 미확정</b>(PAYMENT_UNRESOLVED) → 실패가 아니라 보류다 — PENDING 을 유지하고 retryCount 를
@@ -58,9 +61,9 @@ public class CompensationExecutor {
      */
     @Transactional
     public void attempt(Long taskId) {
-        CompensationTask task = repository.findById(taskId).orElse(null);
+        CompensationTask task = repository.findByIdSkipLocked(taskId).orElse(null);
         if (task == null || task.getStatus() != CompensationStatus.PENDING) {
-            return; // 없거나 이미 처리됨 — 멱등
+            return; // 없거나, 처리 중이거나, 이미 처리됨
         }
         try {
             paymentService.cancelByOrderNo(task.getOrderNo(), Money.krw(task.getAmount()), task.getReason());
@@ -141,11 +144,14 @@ public class CompensationExecutor {
     /**
      * 시도 실패를 별도 트랜잭션으로 기록한다. 지수 백오프로 다음 시도 시각을 잡고, 재시도를 소진하면
      * FAILED가 되어 운영 알림 신호(compensation.exhausted)를 남긴다.
+     *
+     * <p>PENDING 인 태스크에만 적는다. 시도 트랜잭션이 끝난 뒤 그사이 다른 시도가 태스크를 닫았거나 처리 중일 수
+     * 있다. DONE 을 PENDING 으로 되돌리면 취소가 다음 순번으로 다시 나간다(#566).
      */
     @Transactional
     public void recordFailure(Long taskId, String error) {
-        CompensationTask task = repository.findById(taskId).orElse(null);
-        if (task == null) {
+        CompensationTask task = repository.findByIdSkipLocked(taskId).orElse(null);
+        if (task == null || task.getStatus() != CompensationStatus.PENDING) {
             return;
         }
         task.recordFailure(error, backoffInstant(task.getRetryCount()), null, giveUpAt(task));
@@ -154,5 +160,16 @@ public class CompensationExecutor {
             meterRegistry.counter("compensation.exhausted").increment();
         }
         repository.save(task);
+    }
+
+    /**
+     * 수동 재시도의 재무장. 행을 잠근 뒤 상태를 확인하고 전이해, 동시에 들어온 요청 중 하나만 통과한다.
+     * FAILED 가 아니면 {@link CompensationException}.
+     */
+    @Transactional
+    public void reopen(Long taskId) {
+        repository.findByIdForUpdate(taskId)
+                .orElseThrow(() -> CompensationException.notFound(taskId))
+                .reopen();
     }
 }

@@ -40,7 +40,10 @@ class CompensationAdminController {
         return adminService.list(status, pageable);
     }
 
-    /** 응답의 {@code retried} 는 이번 재시도로 보상이 끝났는지(DONE)다. 시도만 했고 남아 있으면 false. */
+    /**
+     * 응답의 {@code retried} 는 이번 재시도로 보상이 끝났는지(DONE)다. 시도만 했고 남아 있으면 false.
+     * FAILED 태스크만 받는다. 없는 id 는 404, 그 밖의 상태는 409.
+     */
     @PostMapping("/{id}/retry")
     Map<String, Object> retry(@PathVariable Long id, Principal caller) {
         String who = caller != null ? caller.getName() : "unknown";
