@@ -2,10 +2,14 @@ package com.beomsu.becommerce.order.internal;
 
 import com.beomsu.becommerce.payment.PaymentCanceledEvent;
 import com.beomsu.becommerce.payment.PaymentService;
+import com.beomsu.becommerce.shared.DeadlockRetry;
 import com.beomsu.becommerce.shared.Money;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 주문 취소 오케스트레이션 애플리케이션 서비스 — order 모듈의 취소 진입점.
@@ -27,18 +31,20 @@ public class CancelService {
 
     private final CancelTx cancelTx;
     private final PaymentService paymentService;
+    private final MeterRegistry meterRegistry;
     /** 줄 취소로 쿠폰 문턱이 깨질 때 할인을 유지할지 회수할지(ADR-089). 기본은 유지. */
     private final LineCancelCalculator.BelowMinimumPolicy belowMinimumPolicy;
 
-    CancelService(CancelTx cancelTx, PaymentService paymentService) {
-        this(cancelTx, paymentService, "keep");
+    CancelService(CancelTx cancelTx, PaymentService paymentService, MeterRegistry meterRegistry) {
+        this(cancelTx, paymentService, meterRegistry, "keep");
     }
 
     @Autowired
-    CancelService(CancelTx cancelTx, PaymentService paymentService,
+    CancelService(CancelTx cancelTx, PaymentService paymentService, MeterRegistry meterRegistry,
                   @Value("${app.coupon.below-minimum-on-line-cancel:keep}") String belowMinimumPolicy) {
         this.cancelTx = cancelTx;
         this.paymentService = paymentService;
+        this.meterRegistry = meterRegistry;
         this.belowMinimumPolicy = LineCancelCalculator.BelowMinimumPolicy.valueOf(
                 belowMinimumPolicy.trim().toUpperCase(java.util.Locale.ROOT));
     }
@@ -47,8 +53,10 @@ public class CancelService {
      * 주문 취소(전액/부분).
      *
      * <p>Phase 1에서 소유권·상태·금액을 검증하고 환불 배분을 확정한다. Phase 2에서 카드 몫만 PG로
-     * 취소하고, Phase 3에서 포인트·월렛 환불과 적립 회수·재고 복원을 마친다. Phase 2와 3 사이에서
-     * 실패해도 PG 취소와 내부 환불이 모두 멱등이라 재시도로 복구된다.
+     * 취소하고, Phase 3에서 포인트·월렛 환불과 적립 회수·재고 복원을 마친다.
+     *
+     * <p><b>이 메서드를 통째로 다시 부르면 안 된다.</b> Phase 2가 장부에 반영된 뒤 끊겼다면 다시 부른 쪽이 줄어든
+     * 잔액으로 새 취소를 계획해 한 번 더 환불한다. 교착은 롤백된 Phase 3만 다시 한다. 그 밖의 중단은 아직 막지 못한다(#597).
      */
     public CancelResult cancel(String orderNo, long cancelAmount, String reason, long authenticatedUserId) {
         // Phase 1 (tx) — 검증 + 환불 배분 계산. 상태를 바꾸지 않아 재시도해도 같은 배분이 나온다.
@@ -60,7 +68,7 @@ public class CancelService {
         }
 
         // Phase 3 (tx) — 내부 자원 환불·적립 회수·재고 복원·주문 상태 확정.
-        return cancelTx.settle(orderNo, plan);
+        return settle(orderNo, plan);
     }
 
     /**
@@ -74,6 +82,17 @@ public class CancelService {
         if (plan.alloc().fromCard() > 0) {
             paymentService.cancelByOrderNo(orderNo, Money.krw(plan.alloc().fromCard()), reason);
         }
-        return cancelTx.settle(orderNo, plan);
+        return settle(orderNo, plan);
+    }
+
+    /** 교착으로 롤백되면 같은 계획으로 정산만 다시 한다. PG 취소와 장부 반영은 이미 커밋돼 있다. */
+    private CancelResult settle(String orderNo, CancelTx.Plan plan) {
+        AtomicBoolean rolledBack = new AtomicBoolean();
+        return DeadlockRetry.run(
+                () -> rolledBack.get() ? cancelTx.settleAgain(orderNo, plan) : cancelTx.settle(orderNo, plan),
+                () -> {
+                    rolledBack.set(true);
+                    meterRegistry.counter("cancel.deadlock.retry", "step", "settle").increment();
+                });
     }
 }

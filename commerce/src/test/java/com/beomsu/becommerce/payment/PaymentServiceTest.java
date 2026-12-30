@@ -426,4 +426,25 @@ class PaymentServiceTest {
         assertThat(service.paymentStatusByOrderNo("order-8")).contains("DONE");
         assertThat(service.paymentStatusByOrderNo("order-none")).isEmpty();
     }
+
+    @Test
+    @DisplayName("취소의 장부 반영이 교착으로 롤백되면 같은 PG 결과로 반영만 다시 하고 PG 는 한 번 부른다(#597)")
+    void deadlockRetriesLedgerOnly() {
+        PgClient mockPg = org.mockito.Mockito.mock(PgClient.class);
+        PaymentCancelTx cancelTx = org.mockito.Mockito.mock(PaymentCancelTx.class);
+        var target = new PaymentCancelTx.CancelTarget("pk", 1, null);
+        var pgResult = new com.beomsu.becommerce.payment.pg.PgCancelResult("tx-1", 3_000L);
+        org.mockito.Mockito.when(cancelTx.resolveByOrderNo("ord", Money.krw(3_000))).thenReturn(target);
+        org.mockito.Mockito.when(mockPg.cancel(org.mockito.ArgumentMatchers.any())).thenReturn(pgResult);
+        org.mockito.Mockito.when(cancelTx.apply("pk", 1, Money.krw(3_000), "취소", pgResult))
+                .thenThrow(new org.springframework.dao.CannotAcquireLockException("교착"))
+                .thenReturn(PaymentCancelTx.ApplyResult.APPLIED);
+
+        new PaymentService(repository, mockPg, cancelTx, events, meterRegistry)
+                .cancelByOrderNo("ord", Money.krw(3_000), "취소");
+
+        org.mockito.Mockito.verify(mockPg, org.mockito.Mockito.times(1)).cancel(org.mockito.ArgumentMatchers.any());
+        org.mockito.Mockito.verify(cancelTx, org.mockito.Mockito.times(2))
+                .apply("pk", 1, Money.krw(3_000), "취소", pgResult);
+    }
 }

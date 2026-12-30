@@ -136,8 +136,25 @@ class CancelTx {
     }
 
     /**
-     * Phase 3 — 정산(짧은 tx). 카드 취소가 끝난 뒤 내부 자원을 되돌린다. 포인트·월렛 환불과 적립 회수는
-     * orderNo 멱등이라, Phase 2와 3 사이에서 앱이 죽어 재시도로 다시 들어와도 이중 환불되지 않는다.
+     * 교착으로 롤백된 정산을 같은 계획으로 다시 한다. 롤백된 사이 다른 취소가 같은 포인트나 월렛을 먼저 돌려줬으면
+     * 옛 계획대로 환불하지 않고 멈춘다. 이 확인 뒤에 끼어든 취소는 {@link #settle}의 버전 충돌이 막는다.
+     */
+    @Transactional
+    public CancelResult settleAgain(String orderNo, Plan plan) {
+        Order order = orderRepository.findByOrderNo(orderNo)
+                .orElseThrow(() -> OrderException.orderNotFound(orderNo));
+        if (order.getStatus() != OrderStatus.PAID
+                || pointService.refundableAmount(orderNo) < plan.alloc().fromPoint()
+                || walletService.refundableAmount(orderNo) < plan.alloc().fromWallet()) {
+            throw new OrderException("CANCEL_STATE_MISMATCH",
+                    "같은 주문의 다른 취소와 겹쳐 취소를 마무리하지 못했습니다. 고객센터에 문의해 주세요.");
+        }
+        return settle(orderNo, plan);
+    }
+
+    /**
+     * Phase 3 — 정산(짧은 tx). 카드 취소가 끝난 뒤 내부 자원을 되돌린다. 포인트·월렛 환불은 멱등이 아니다.
+     * 커밋된 정산을 다시 부르지 않는다.
      */
     @Transactional
     public CancelResult settle(String orderNo, Plan plan) {

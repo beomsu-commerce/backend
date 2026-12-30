@@ -1,12 +1,12 @@
 package com.beomsu.becommerce.order.idempotency;
 
+import com.beomsu.becommerce.shared.DeadlockRetry;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
@@ -19,7 +19,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Optional;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Supplier;
 
 /**
@@ -36,7 +35,9 @@ import java.util.function.Supplier;
  * 요청을 버스트로 내보내자, 동시 커밋들이 {@code event_publication}(Modulith outbox) INSERT에서
  * MySQL 데드락(SQLSTATE 40001)으로 충돌했다(5xx 0.55%). MySQL이 "try restarting transaction"이라
  * 말하는 <b>일시적(transient) 실패</b>라, 트랜잭션 경계인 여기서 짧은 지터 백오프 후 최대
- * {@value #DEADLOCK_MAX_ATTEMPTS}회 재실행한다. 이것이 안전한 이유:
+ * {@value DeadlockRetry#MAX_ATTEMPTS}회 재실행한다. <b>{@link #executeRetryingDeadlock} 으로 부른 작업만</b> 그렇게 한다. 주문 생성은
+ * 트랜잭션 하나라 안전하고, 결제 승인이 안전한 이유는 아래와 같다. 취소는 트랜잭션이 여럿이고 다시 돌면 줄어든 잔액으로
+ * 새 취소를 계획해 두 번 환불하므로(#597) {@link #execute} 로 부르고, 롤백된 단계만 스스로 다시 한다.
  * <ol>
  *   <li>데드락은 타임아웃과 달리 <b>결과가 확정된 실패</b>다 — 트랜잭션 전체가 롤백됐음을 DB가
  *       보장한다. 승인 재전송을 1회로 묶고 UNKNOWN 으로 남기는 규칙(#395)은 <i>결과를 모르는</i> 타임아웃용이라 충돌하지 않는다.</li>
@@ -75,8 +76,6 @@ import java.util.function.Supplier;
 @Service
 public class IdempotencyService {
 
-    private static final int DEADLOCK_MAX_ATTEMPTS = 3;
-
     /** 처리권 만료 기본값. 근거는 클래스 주석. */
     static final Duration DEFAULT_LEASE = Duration.ofMinutes(3);
 
@@ -107,6 +106,17 @@ public class IdempotencyService {
         this.clock = clock;
     }
 
+    /**
+     * {@link #execute}와 같되 데드락이면 작업을 처음부터 다시 한다. 트랜잭션 하나로 끝나거나, 여럿이어도 처음부터 다시
+     * 돌아 같은 부수효과를 두 번 내지 않는 작업만 부른다.
+     */
+    public <T> T executeRetryingDeadlock(String key, String apiPath, String httpMethod,
+                                         Object requestBody, Class<T> responseType, Supplier<T> action) {
+        return execute(key, apiPath, httpMethod, requestBody, responseType, () -> DeadlockRetry.run(action,
+                () -> meterRegistry.counter("idempotency.deadlock.retry").increment()));
+    }
+
+    /** 작업을 한 번 실행한다. 데드락으로 실패해도 다시 하지 않고 그대로 던진다. */
     public <T> T execute(String key, String apiPath, String httpMethod,
                          Object requestBody, Class<T> responseType, Supplier<T> action) {
         if (key == null || key.isBlank()) {
@@ -153,7 +163,7 @@ public class IdempotencyService {
     }
 
     /**
-     * 작업을 실행하고 응답을 저장한다. 데드락(transient)은 짧게 재시도한다.
+     * 작업을 실행하고 응답을 저장한다.
      *
      * <p>작업이 실패하면 레코드를 지워 클라이언트가 다시 시도할 수 있게 한다.
      * 주의: action이 하나의 트랜잭션이라고 가정하면 안 된다. 체크아웃은 예약(tx) → PG 승인
@@ -169,7 +179,7 @@ public class IdempotencyService {
         T result;
         String body;
         try {
-            result = executeWithDeadlockRetry(action);
+            result = action.get();
             body = serialize(result);
         } catch (RuntimeException e) {
             releaseIfStillOwned(record);
@@ -207,36 +217,6 @@ public class IdempotencyService {
         meterRegistry.counter("idempotency.lease.takeover").increment();
         log.warn("만료된 멱등 처리권을 넘겨받아 다시 실행 key={}", record.getIdempotencyKey());
         return repository.findById(record.getId());
-    }
-
-    /**
-     * action을 실행하되, MySQL 데드락(1213)으로 롤백되면 지터 백오프 후 재실행한다.
-     * DeadlockLoserDataAccessException은 CannotAcquireLockException의 하위라 함께 잡힌다.
-     */
-    private <T> T executeWithDeadlockRetry(Supplier<T> action) {
-        for (int attempt = 1; ; attempt++) {
-            try {
-                return action.get();
-            } catch (CannotAcquireLockException e) {
-                // 데드락은 전체 롤백된 '확정된 실패'라 재실행이 안전하다(결과 미상의 타임아웃과 다름).
-                if (attempt >= DEADLOCK_MAX_ATTEMPTS) {
-                    throw e;
-                }
-                meterRegistry.counter("idempotency.deadlock.retry").increment();
-                sleepBriefly(attempt, e);
-            }
-        }
-    }
-
-    /** (20~50ms) × 시도횟수 지터 백오프. 인터럽트되면 무한 대기하지 않고 인터럽트 복원 후 원 예외를 던진다. */
-    private void sleepBriefly(int attempt, RuntimeException cause) {
-        long millis = (long) ThreadLocalRandom.current().nextInt(20, 51) * attempt;
-        try {
-            Thread.sleep(millis);
-        } catch (InterruptedException ie) {
-            Thread.currentThread().interrupt();
-            throw cause;
-        }
     }
 
     private <T> T handleExisting(IdempotencyRecord record, String requestHash, Class<T> responseType) {
