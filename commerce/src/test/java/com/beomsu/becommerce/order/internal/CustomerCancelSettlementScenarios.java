@@ -978,6 +978,18 @@ abstract class CustomerCancelSettlementScenarios {
     }
 
     @Test
+    @DisplayName("배치가 결과 모름으로 넘겨받은 행은 늦게 온 「보내지 않음」으로도 지우지 않음")
+    void takenOverRowIsNotDiscarded() {
+        Paid p = paid(10_000, 0);
+        pg().failNextCancel(Fault.TIMEOUT_UNPROCESSED);
+        assertPaymentCode(() -> http(p, key(), 3_000), "CANCEL_OUTCOME_UNKNOWN", "확인 중");
+
+        cancelTx.discardSending(p.orderNo(), rowId(p.orderNo()));
+
+        assertThat(rowStatus(p)).containsExactly("OUTCOME_UNKNOWN");
+    }
+
+    @Test
     @DisplayName("임대가 PG 시간 제한보다 짧게 남으면 보내지 않고 행을 지움")
     void leaseTooShortIsNotSent() {
         Paid p = paid(10_000, 0);
