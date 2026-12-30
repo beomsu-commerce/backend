@@ -41,7 +41,9 @@ public final class SharedContainers {
                 .withDatabaseName("becommerce")
                 .withUsername(USER)
                 .withPassword(PASSWORD)
-                .withCommand("--max-connections=400", "--innodb-buffer-pool-size=536870912");
+                // 시간대를 UTC 밖에 둔다. 테스트 SQL이 NOW()로 UTC 시각을 흉내 내면 여기서 9시간 어긋나 실패한다(#579)
+                .withCommand("--max-connections=400", "--innodb-buffer-pool-size=536870912",
+                        "--default-time-zone=+09:00");
 
         static {
             MYSQL.start();
