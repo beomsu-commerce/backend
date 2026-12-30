@@ -2,6 +2,8 @@ package com.beomsu.becommerce.settlement.internal;
 
 import com.beomsu.becommerce.settlement.SettlementPaidOutEvent;
 import com.beomsu.becommerce.escrow.EscrowReleasedEvent;
+import com.beomsu.becommerce.order.OrderCouponSubsidyChangedEvent;
+import com.beomsu.becommerce.order.OrderSettlementFacts;
 import com.beomsu.becommerce.payment.PaymentCanceledEvent;
 import com.beomsu.becommerce.payment.PaymentConfirmedEvent;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -58,6 +60,8 @@ public class SettlementService {
     /** 이 판매자에게 돈을 내보내도 되는가. 판매자 모듈이 답한다 — 정산이 심사 규칙을 알 필요는 없다. */
     private final SellerPayoutGate payoutGate;
 
+    private final OrderSettlementFacts orderSettlementFacts;
+
     /**
      * 이 시스템이 만드는 정산의 통화.
      *
@@ -94,6 +98,7 @@ public class SettlementService {
                              SettlementAdjustmentRepository adjustmentRepository,
                              MeterRegistry meterRegistry,
                              SellerPayoutGate payoutGate,
+                             OrderSettlementFacts orderSettlementFacts,
                              @Value("${app.settlement.fee-bps:270}") long feeBps,
                              @Value("${app.settlement.payout-business-days:2}") int payoutDays,
                              @Value("${app.settlement.missing-item-is-incident:false}") boolean missingItemIsIncident,
@@ -103,6 +108,7 @@ public class SettlementService {
         this.adjustmentRepository = adjustmentRepository;
         this.meterRegistry = meterRegistry;
         this.payoutGate = payoutGate;
+        this.orderSettlementFacts = orderSettlementFacts;
         this.feeBps = feeBps;
         this.payoutDays = payoutDays;
         this.missingItemIsIncident = missingItemIsIncident;
@@ -125,9 +131,14 @@ public class SettlementService {
         LocalDate approvalDate = LocalDate.ofInstant(event.approvedAt(), SETTLEMENT_ZONE);
         // 최초 INSERT는 save로 충분(신규 영속 → flush는 트랜잭션 커밋이 처리).
         // 판매자를 따로 안 실어 보내는 주문은 플랫폼이 판 것이다. 그 사실을 판매자 id 로 적는다.
+        // 판매자와 플랫폼 부담 쿠폰분은 결제 쪽에 없어 주문에서 읽는다(#510). 주문이 없는 결제(테스트 · 옛 데이터)는
+        // 지금까지처럼 플랫폼 직판, 부담분 0 으로 적재한다.
+        var basis = orderSettlementFacts.basisOf(event.orderNo());
         itemRepository.save(SettlementItem.of(
                 event.paymentId(), event.orderNo(), event.amount(), approvalDate,
-                SellerPayoutGate.PLATFORM_SELLER_ID));
+                basis.map(OrderSettlementFacts.Basis::sellerId).orElse(SellerPayoutGate.PLATFORM_SELLER_ID),
+                basis.map(OrderSettlementFacts.Basis::platformSubsidy).orElse(0L),
+                basis.map(OrderSettlementFacts.Basis::couponSeq).orElse(0)));
     }
 
     /**
@@ -195,6 +206,10 @@ public class SettlementService {
      * 역전). 조용히 넘기면 뒤늦게 승인이 재전달돼도 이 취소가 사라진다 — 예외를 던져 미완료로 남기고
      * 재전달을 기다린다({@code ReconciliationService} 와 같은 패턴). 포기 로직은 두지 않는다 — 적체는
      * 나이 지표(outbox oldest-age)가 드러낸다.
+     *
+     * <p><b>이 보류는 인프로세스 Outbox 에서만 이 뜻이다.</b> Kafka 로 소비하면 다시 배달하는 단위가 파티션 오프셋이라
+     * 같은 예외가 파티션을 막거나(무한 재시도) 취소를 DLT 로 뺀다(짧은 재시도). 그때는 보류를 소비자 DB 의 보류 표로
+     * 옮기고 넣은 뒤 다시 본다(ADR-091, #545 측정).
      */
     @Transactional
     public void reflectCancellation(PaymentCanceledEvent event) {
@@ -223,6 +238,48 @@ public class SettlementService {
             item.applySettleableBalance(event.cancelSeq(), event.settleableBalance());
         }
         itemRepository.saveAndFlush(item);
+    }
+
+    /**
+     * 주문의 플랫폼 부담 쿠폰분이 바뀌었다(줄 취소 · 할인 회수, #510).
+     *
+     * <ul>
+     *   <li>항목이 아직 없으면 재시도 가능한 예외로 발행을 미완료로 남긴다(적재보다 먼저 도착한 경우).
+     *   <li>CANCELED 면 지급할 것이 없어 무시한다.
+     *   <li>정산 전이면 순번으로 가려 절대값으로 바꾼다.
+     *   <li>정산 뒤면 새로 줄어든 만큼 다음 정산에서 회수한다. 결제 취소 회수와 순번 공간이 달라 종류를 따로 적는다.
+     * </ul>
+     */
+    @Transactional
+    public void reflectCouponSubsidy(OrderCouponSubsidyChangedEvent event) {
+        SettlementItem item = itemRepository.findByOrderNo(event.orderNo()).orElseThrow(() -> {
+            meterRegistry.counter("settlement.subsidy.deferred").increment();
+            return new SettlementException("SETTLEMENT_ITEM_NOT_READY",
+                    "정산 항목이 아직 없어 쿠폰 부담분을 반영할 수 없습니다. 재전달 대기: " + event.orderNo());
+        });
+        switch (item.getStatus()) {
+            case CANCELED -> {
+                return;
+            }
+            case SETTLED -> {
+                if (adjustmentRepository.existsByOrderNoAndKindAndCancelSeq(
+                        event.orderNo(), SettlementAdjustment.Kind.COUPON_SUBSIDY, event.couponSeq())) {
+                    return;
+                }
+                long recoverable = item.takePostSettleSubsidyDecrease(event.couponSeq(), event.platformSubsidyAfter());
+                itemRepository.saveAndFlush(item);
+                if (recoverable > 0) {
+                    adjustmentRepository.save(SettlementAdjustment.pendingSubsidyClawback(
+                            event.orderNo(), item.getPaymentId(), item.getSettlementId(),
+                            event.couponSeq(), recoverable));
+                    meterRegistry.counter("settlement.postsettle.subsidy").increment();
+                }
+            }
+            default -> {
+                item.applyPlatformSubsidy(event.couponSeq(), event.platformSubsidyAfter());
+                itemRepository.saveAndFlush(item);
+            }
+        }
     }
 
     /**
@@ -294,7 +351,8 @@ public class SettlementService {
 
         long gross = 0L;
         for (SettlementItem item : items) {
-            gross = Math.addExact(gross, item.getAmount()); // 오버플로 시 즉시 실패
+            // 고객 결제액 + 플랫폼 부담 쿠폰분(#510). 오버플로 시 즉시 실패
+            gross = Math.addExact(gross, item.payoutBasis());
         }
         long fee = calculateFee(gross);
         long feeVat = fee / 10; // 수수료 부가세 10%(내림)
@@ -304,7 +362,7 @@ public class SettlementService {
         Settlement settlement = settlementRepository.save(
                 Settlement.of(date, SETTLEMENT_CURRENCY, gross, fee, feeVat, items.size(),
                         payoutDate, sellerId));
-        long adjustedGross = applyPendingAdjustments(gross, settlement);
+        long adjustedGross = applyPendingAdjustments(gross, settlement, sellerId);
         if (adjustedGross != gross) {
             long adjFee = calculateFee(adjustedGross);
             settlement.reviseAmounts(adjustedGross, adjFee, adjFee / 10);
@@ -326,16 +384,21 @@ public class SettlementService {
     /**
      * 정산된 뒤 온 취소를 회수 대기로 남긴다.
      *
-     * <p>{@code (orderNo, cancelSeq)} 유니크가 중복 배달을 막는다. 조정을 만들지 못해도
-     * 취소 처리 자체를 실패시키지 않는다 — 다만 <b>조용히 넘기지는 않는다</b>.
+     * <p>회수액은 <b>마지막으로 회수를 반영한 잔액에서 이번 잔액까지 줄어든 만큼</b>이다
+     * ({@link SettlementItem#takePostSettleDecrease}). 지급 대상이 된 원래 금액에서 매번 빼면 두 번째
+     * 취소가 첫 회수분을 다시 회수한다(#507). 항목의 순번 가드가 재배달과 역순 도착을 막고,
+     * {@code (orderNo, cancelSeq)} 유니크가 마지막 방어선이다.
      */
     private void recordClawback(PaymentCanceledEvent event, SettlementItem item) {
-        long recoverable = item.getAmount() - Math.max(0L, event.settleableBalance());
+        if (adjustmentRepository.existsByOrderNoAndKindAndCancelSeq(
+                event.orderNo(), SettlementAdjustment.Kind.CANCEL, event.cancelSeq())) {
+            return;   // 멱등
+        }
+        long recoverable = item.takePostSettleDecrease(event.cancelSeq(), event.settleableBalance());
+        // 회수할 게 없어도 순번은 반영됐을 수 있다(옛 취소보다 뒤의 순번). 기준을 남기려고 저장한다.
+        itemRepository.saveAndFlush(item);
         if (recoverable <= 0) {
             return;   // 회수할 게 없다
-        }
-        if (adjustmentRepository.existsByOrderNoAndCancelSeq(event.orderNo(), event.cancelSeq())) {
-            return;   // 멱등
         }
         adjustmentRepository.save(SettlementAdjustment.pendingClawback(
                 event.orderNo(), event.paymentId(), item.getSettlementId(),
@@ -352,9 +415,11 @@ public class SettlementService {
      * 지급 파이프라인이 아니라 별도 청구 절차다. 조용히 0으로 깎으면 회수액이 증발한다.
      * 그런 건 {@code REVIEW_REQUIRED}로 남겨 사람이 본다.
      */
-    private long applyPendingAdjustments(long gross, Settlement settlement) {
+    private long applyPendingAdjustments(long gross, Settlement settlement, long sellerId) {
+        // 판매자 하나의 정산에는 그 판매자의 회수분만 넣는다. 판매자를 가리지 않으면 먼저 정산되는 판매자가
+        // 다른 판매자의 회수분까지 떠안는다(#510 에서 주문의 판매자를 정산 항목에 싣기 전에는 판매자가 하나뿐이었다).
         List<SettlementAdjustment> pending =
-                adjustmentRepository.findByStatus(SettlementAdjustmentStatus.PENDING);
+                adjustmentRepository.findPendingForSeller(SettlementAdjustmentStatus.PENDING, sellerId);
         long adjusted = gross;
         for (SettlementAdjustment a : pending) {
             long next = adjusted + a.getAdjustmentAmount();   // adjustmentAmount는 음수
