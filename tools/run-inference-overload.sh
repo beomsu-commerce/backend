@@ -11,12 +11,20 @@
 #
 # 사용:
 #   ./gradlew -p commerce bootJar
-#   bash tools/run-inference-overload.sh
+#   PERSONALIZATION_DIR=/path/to/personalization bash tools/run-inference-overload.sh
+#   OUT_DIR=... 를 직접 주면 PERSONALIZATION_DIR 은 필요 없다.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 STAMP=$(date +%Y%m%d-%H%M%S)
-OUT=${OUT_DIR:-personalization/docs/runs/${STAMP}-e3-과부하-degradation}
+. tools/lib/peer-repo.sh
+# 결과 기본 위치는 personalization 저장소다. OUT_DIR 를 직접 주면 그 저장소는 필요 없다.
+OUT=${OUT_DIR:-}
+if [ -z "$OUT" ]; then
+  PEER_HINT="결과를 다른 곳에 남기려면 OUT_DIR 를 준다" \
+    require_peer PERSONALIZATION_DIR beomsu-commerce/personalization personalization/docs/runs
+  OUT="$PERSONALIZATION_DIR/personalization/docs/runs/${STAMP}-e3-과부하-degradation"
+fi
 RAW="$OUT/raw"
 mkdir -p "$RAW"
 
@@ -58,7 +66,7 @@ start_app() {
   local policy=$1 log=$2
   cleanup
   wait_port_free
-  # 모델 서버 주소는 MODEL_URL 로 바꾼다(#316) — v2 서버(8766)는 run-v2-overload.sh 가 준다.
+  # 모델 서버 주소는 MODEL_URL 로 바꾼다(#316) — v2 서버(8766)는 personalization 저장소의 run-v2-overload.sh 가 준다.
   # 레이트리밋을 끈다 — 부하 실험의 변수는 정책이지 IP 제한이 아니다(한 장비에서 전부 같은 IP 다).
   APP_RATELIMIT_ENABLED=false \
   APP_RECOMMENDATION_POLICY="$policy" \
