@@ -105,7 +105,9 @@ stateDiagram-v2
 - 고객 취소의 HTTP 상태도 함께 바뀜. 지금은 `CANCEL_CONNECT_FAILED`, `CANCEL_OUTCOME_UNKNOWN`, `CANCEL_NOT_RETRYABLE`, `PAYMENT_UNRESOLVED`가 400이고 4xx 일시 오류는 500
 - 504는 「취소가 됐을 수 있음」. 운영자는 다시 승인하지 않고 목록에서 결과를 확인
 - 어댑터는 「이미 취소됨」을 성공으로 돌려주므로 `PgCancelResult`에 구분을 둠. PG 잔액이 0이라는 뜻이므로 고객 취소는 **취소 금액이 장부 잔액 전부일 때만** 성공으로 반영
-  - 진행 중인 강제 취소가 있으면 반영하지 않고 `CANCEL_IN_PROGRESS`, 금액이 장부 잔액보다 작으면 `CANCEL_STATE_MISMATCH`
+  - 판정 순서: 진행 중인 강제 취소가 있으면 반영하지 않고 `CANCEL_IN_PROGRESS` → 장부가 이미 `CANCELED`면 `PAYMENT_ALREADY_SETTLED` → 금액이 장부 잔액과 다르면 `CANCEL_STATE_MISMATCH`
+  - `PAYMENT_ALREADY_SETTLED`는 강제 취소가 먼저 끝난 뒤 취소를 요청한 경우와 같은 답. 고객 취소는 409이고 성공으로 답하지 않음
+  - PG가 새로 취소에 성공했는데(「이미 취소됨」 아님) 장부가 `CANCELED`면 `CANCEL_STATE_MISMATCH`
   - 반영 단계는 예외 대신 결과값을 돌려주고 `PaymentService`가 예외로 바꿈. 보상 실행기의 바깥 트랜잭션에 롤백 표시를 남기지 않기 위함(#572)
 - 취소를 지원하지 않는 PG는 다시 보내도 같으므로 메시지에 그렇게 적음
 - 토스의 확정 거절 코드 중 분류표에 없는 것을 문서와 대조해 더함. 뜻이 모호한 `ALREADY_REFUNDING_PAYMENT`, `REFUND_REJECTED`는 결과 모름으로 둠
@@ -138,6 +140,8 @@ stateDiagram-v2
 - 조회로 끝나지 않는 건을 운영자가 PG 화면을 보고 닫음: `POST /admin/force-cancels/{id}/resolve`
 - 임대와 유예가 모두 지난 `EXECUTING`, `OUTCOME_UNKNOWN`에만 허용. 복구가 꺼진 환경에서도 닫을 수 있음. 승인한 사람은 확정할 수 없음. 근거를 필수로 받아 저장하고 감사 로그에 남김
 - 「취소됨」이면 PG 거래키와 취소 시각을 받아 장부에 반영, 「취소 안 됨」이면 `FAILED`. 이미 이력에 있는 거래키는 거절
+- 취소 시각이 이번 실행의 승인 시각(`approved_at`, 재승인마다 갱신)보다 1분 넘게 앞서면 `INVALID_RESOLUTION`. 1분은 PG와의 시계 차이 여유
+- 거래키는 64자까지(토스 `cancels[].transactionKey`의 최대 길이, 2026-12-30 확인). 이력 사유 열 500자에 요청 사유(최대 300자), 구분 문구, 거래키가 들어감
 - 운영 화면은 새 상태의 목록, 실패 사유, 확정 버튼을 보여 줌
 
 ### 8. 같은 결제의 다른 취소
@@ -154,6 +158,7 @@ stateDiagram-v2
 ### 10. 구현하며 정한 것
 
 - 보상 태스크가 `CANCEL_STATE_MISMATCH`를 받으면 바로 `FAILED`로 넘기고 마지막 결과는 `OUTCOME_UNKNOWN`. 다시 보내도 같은 답이고 PG는 이미 환불했을 수 있음
+- 보상 태스크가 「이미 취소됨」을 받았는데 장부가 `CANCELED`면 `PAYMENT_ALREADY_SETTLED`로 `DONE`. 재시도 횟수를 쓰지 않고 `compensation.exhausted`도 늘지 않음. 잔액 0과의 금액 비교를 먼저 하면 끝난 태스크가 `FAILED`로 남아 거짓 경보가 됨
 - 고객 취소의 PG 성공을 장부가 담을 수 없으면(잔액 부족, 취소할 수 없는 상태) `CANCEL_STATE_MISMATCH`
 - `FAILED` 뒤에 온 성공을 반영하지 못하면 `OUTCOME_UNKNOWN`으로 되돌리고, 진행 표시가 비어 있을 때만 다시 채움
 - 복구 주기는 전용 스케줄러 스레드. 기본 스케줄러가 스레드 하나라 `@Scheduled`로는 결제 복구에 밀림
@@ -183,7 +188,9 @@ stateDiagram-v2
 | 실행 2 중에 실행 1의 늦은 실패, `FAILED` 뒤의 늦은 성공 | 5번 표대로 |
 | 고객 부분 취소가 PG에서 성공하고 우리만 모를 때 강제 취소 | 409, PG 합계는 고객 취소 1번 |
 | 고객의 PG 호출 중에 강제 취소가 반영됨 | 둘 다 반영, 이벤트 순번 1과 2 |
-| 강제 전액 취소와 고객 부분 취소가 겹쳐 「이미 취소됨」 | 고객 쪽 409, 장부는 강제 취소만 |
+| 강제 전액 취소와 고객 취소(부분, 전액)가 겹쳐 「이미 취소됨」 | 409 `PAYMENT_ALREADY_SETTLED`, 장부는 강제 취소만 |
+| 강제 전액 취소와 보상 태스크가 겹쳐 「이미 취소됨」 | `DONE`, 횟수 0, 경보 없음 |
+| 수동 확정의 취소 시각이 승인 시각보다 1분 넘게 앞섬, 거래키 65자 | `INVALID_RESOLUTION` |
 | 보상 태스크가 진행 중 강제 취소를 만남 | 보류로 커밋, 횟수 그대로 |
 | 조회가 404, 빈 응답, 서킷, 미지원인 채 유예가 지남 | `OUTCOME_UNKNOWN` 유지, 수동 확정 가능 |
 | 복구가 꺼진 채 `EXECUTING`이 남음 | 임대와 유예 뒤 수동 확정 가능 |

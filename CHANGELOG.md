@@ -14,7 +14,8 @@
 - 강제 취소 승인은 `EXECUTING`을 커밋한 뒤 PG에 한 번만 보내고 결과를 따로 커밋한다. 새 상태 `EXECUTING`, `FAILED`, `OUTCOME_UNKNOWN`
 - 결과를 모르는 요청은 PG 취소 이력 조회로 확정한다(`app.recovery.enabled`). 확정하지 못하면 `POST /api/v1/admin/force-cancels/{id}/resolve`
 - 고객 취소와 강제 취소의 실패 응답이 400/500에서 409/503/504로 바뀌었다(`CANCEL_OUTCOME_UNKNOWN` 등)
-- PG의 "이미 취소됨"은 요청 금액이 장부 잔액과 같을 때만 반영한다
+- PG의 "이미 취소됨"은 요청 금액이 장부 잔액과 같을 때만 반영한다. 장부가 이미 전액 취소면 409 `PAYMENT_ALREADY_SETTLED`, 보상 태스크는 `DONE`
+- 수동 확정은 거래키 64자 초과와 승인 시각보다 1분 넘게 앞선 취소 시각을 `INVALID_RESOLUTION`으로 거절한다
 - 보상 태스크는 강제 취소 진행 중이면 횟수를 올리지 않고 보류한다. 장부와 PG가 어긋나면 `FAILED`
 - DB 마이그레이션 V87(`payments` 두 컬럼, `force_cancel_requests` 상태 값과 컬럼)
 - 알림 `ForceCancelUnresolved`(미확정이 1시간 초과), 게이지 `force.cancel.unresolved.oldest.age`

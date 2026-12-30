@@ -40,6 +40,7 @@
 | 409 | `DUPLICATE_REQUEST` | 같은 요청이 동시에 들어와 유니크 제약에 부딪힘(예: 찜 동시 추가). 결과는 이미 의도한 대로이므로 다시 조회 |
 | 409 | `CANCEL_IN_PROGRESS` | 같은 주문의 다른 줄 취소(진행 표식 임대 5분)나 같은 결제의 강제 취소가 진행 중. 잠시 후 주문을 다시 조회 |
 | 409 | `CANCEL_STATE_MISMATCH` | 취소를 계획한 뒤 결제 잔액이나 환불액이 바뀜. PG에 남은 금액이나 "이미 취소됨" 응답이 장부와 다른 경우 포함. 주문을 다시 조회하고 판단 |
+| 409 | `PAYMENT_ALREADY_SETTLED` | 이미 전액 취소된 결제의 취소 |
 | 409 | `CANCEL_NOT_RETRYABLE` | PG가 취소를 거절하기로 확정. 다시 보내도 결과가 같음 |
 | 503 | `CANCEL_CIRCUIT_OPEN` | PG 취소 서킷이 열려 보내지 않음. 잠시 후 다시 요청 |
 | 503 | `CANCEL_CONNECT_FAILED` | PG에 요청을 보내지 못함(연결 실패, 경로 없음, 취소 미지원) |
@@ -252,13 +253,14 @@
 - 멱등키 → `cancelAmount ≤ balanceAmount` 검증(조건부 UPDATE) → PG 취소 호출
 - payment_cancels 기록 + balance 차감 + 역분개 + outbox 이벤트
 - 고객 취소의 PG 타임아웃은 `CANCEL_OUTCOME_UNKNOWN`(504). 장부는 바꾸지 않고 복구 배치도 고객 취소는 다루지 않는다(ADR-095)
-- PG의 "이미 취소됨"은 요청 금액이 장부 잔액과 같을 때만 반영한다
+- PG의 "이미 취소됨"은 요청 금액이 장부 잔액과 같을 때만 반영한다. 장부가 이미 전액 취소면 `PAYMENT_ALREADY_SETTLED`(409)이고 성공으로 답하지 않는다
 
 | 에러 | code |
 |---|---|
 | 400 | `CANCEL_AMOUNT_EXCEEDED`: 취소 가능 잔액 초과 |
 | 409 | `INVALID_STATE_TRANSITION`: DONE/PARTIAL_CANCELED 외 상태에서 취소 시도 |
 | 409 | `CANCEL_IN_PROGRESS`: 같은 결제의 강제 취소가 진행 중 |
+| 409 | `PAYMENT_ALREADY_SETTLED`: 이미 전액 취소된 결제(PG에 보내는 동안 강제 취소가 끝난 경우 포함) |
 | 409 | `CANCEL_NOT_RETRYABLE` / `CANCEL_STATE_MISMATCH`: PG의 확정 거절 / 장부와 PG 불일치 |
 | 503 | `CANCEL_CIRCUIT_OPEN` / `CANCEL_CONNECT_FAILED`: PG에 보내지 않음. 잠시 후 다시 요청 |
 | 504 | `CANCEL_OUTCOME_UNKNOWN`: PG 처리 여부를 모름 |
@@ -344,6 +346,8 @@
 - `EXECUTING`, `OUTCOME_UNKNOWN`만 받는다. 승인 뒤 임대 3분과 유예(`app.force-cancel.missing-grace`, 기본 30분)가 지나야 한다
 - 승인자는 확정할 수 없다(`MAKER_CHECKER_VIOLATION`). `note`는 필수
 - `canceled=true`는 PG 거래키와 취소 시각이 필수이고 이력에 이미 있는 거래키는 거절한다(`DUPLICATE_REQUEST`). `false`면 `FAILED`
+- `pgTransactionKey`는 64자까지다
+- `canceledAt`은 지난 시각이어야 하고, 이번 승인 시각보다 1분(PG와의 시계 차이 여유) 넘게 앞설 수 없다
 - 입력 오류는 `INVALID_RESOLUTION`(400), 감사 로그 `AUDIT`에 남긴다
 
 ---
