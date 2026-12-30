@@ -161,15 +161,28 @@ public class RoutingPgClient implements PgClient {
 
     /** 승인 PG를 모르는 옛 결제. 예전처럼 가용한 첫 PG부터 시도한다 */
     private PgCancelResult cancelWithoutHint(PgCancelCommand command) {
+        CircuitBreaker rejectedBy = null;
+        boolean unreachable = false;
         for (PgRoute route : routes) {
-            if (route.circuitBreaker().getState() == CircuitBreaker.State.OPEN) continue;
+            if (route.circuitBreaker().getState() == CircuitBreaker.State.OPEN) {
+                rejectedBy = route.circuitBreaker();
+                continue;
+            }
             try {
                 return route.circuitBreaker()
                         .executeSupplier(() -> route.adapter().cancel(command));
-            } catch (PgUnreachableException | CallNotPermittedException e) {
+            } catch (PgUnreachableException e) {
+                unreachable = true;
+                log.warn("PG [{}] 취소 요청 미도달 — 다음 PG: {}", route.name(), e.getMessage());
+            } catch (CallNotPermittedException e) {
+                rejectedBy = route.circuitBreaker();
                 log.warn("PG [{}] 취소 요청 미도달 — 다음 PG: {}", route.name(), e.getMessage());
             }
             // 응답이 온 실패(취소 불가 확정·일시 오류)는 그대로 올린다.
+        }
+        if (rejectedBy != null && !unreachable) {
+            // 모든 경로를 서킷이 막았다. 단일 PG 구성과 같은 예외로 올려 보상이 확정 실패로 적게 한다(#477).
+            throw CallNotPermittedException.createCallNotPermittedException(rejectedBy);
         }
         throw new IllegalStateException("모든 PG에 취소 요청이 닿지 않음: " + command.paymentKey());
     }

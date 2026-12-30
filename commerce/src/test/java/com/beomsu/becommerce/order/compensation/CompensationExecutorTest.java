@@ -7,6 +7,7 @@ import com.beomsu.becommerce.payment.internal.PaymentCancelTx;
 import com.beomsu.becommerce.payment.internal.PaymentRepository;
 import com.beomsu.becommerce.payment.pg.PgCancelCommand;
 import com.beomsu.becommerce.payment.pg.PgClient;
+import com.beomsu.becommerce.payment.pg.ResilientPgClient;
 import com.beomsu.becommerce.shared.Money;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
@@ -169,6 +170,39 @@ class CompensationExecutorTest {
 
         assertThat(task.getStatus()).isEqualTo(CompensationStatus.PENDING);
         assertThat(task.getLastOutcome()).isEqualTo(CompensationOutcome.OUTCOME_UNKNOWN);
+    }
+
+    @Test
+    @DisplayName("취소 서킷 거절(요청 미전송) → PENDING + FAILED_DEFINITE, 재시도 횟수는 쓴다(#477)")
+    void attemptCircuitRejectionRecordsDefinite() {
+        PaymentRepository paymentRepository = mock(PaymentRepository.class);
+        PgClient delegate = mock(PgClient.class);
+        when(delegate.cancel(any(PgCancelCommand.class)))
+                .thenThrow(new HttpServerErrorException(HttpStatus.INTERNAL_SERVER_ERROR));
+        ResilientPgClient pg = new ResilientPgClient(delegate);
+        // 최소 3건이 모두 실패하면 pg-cancel 서킷이 열린다
+        for (int i = 0; i < 3; i++) {
+            assertThatThrownBy(() -> pg.cancel(new PgCancelCommand("pk-0", 1_000, "장애", 1, null)))
+                    .isInstanceOf(HttpServerErrorException.class);
+        }
+        ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+        PaymentService realService = new PaymentService(paymentRepository, pg,
+                new PaymentCancelTx(paymentRepository, events), events, new SimpleMeterRegistry());
+        Payment payment = Payment.initiate("ord-8", Money.krw(10_000));
+        payment.startApproval("pk-8");
+        payment.approve("CARD");
+        when(paymentRepository.findFirstByOrderNoAndStatusIn("ord-8", PaymentCancelTx.CANCELABLE))
+                .thenReturn(Optional.of(payment));
+        CompensationTask task = CompensationTask.networkCancel("ord-8", 10_000, "재고 부족");
+        when(repository.findById(1L)).thenReturn(Optional.of(task));
+
+        new CompensationExecutor(repository, realService, meterRegistry).attempt(1L);
+
+        assertThat(task.getStatus()).isEqualTo(CompensationStatus.PENDING);
+        assertThat(task.getRetryCount()).isEqualTo(1);
+        assertThat(task.getLastOutcome()).isEqualTo(CompensationOutcome.FAILED_DEFINITE);
+        assertThat(counter("compensation.processed", "circuit_open")).isEqualTo(1.0);
+        verify(delegate, times(3)).cancel(any(PgCancelCommand.class));   // 거절된 시도는 나가지 않았다
     }
 
     @Test

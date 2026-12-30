@@ -252,6 +252,7 @@
 |---|---|
 | 400 | `CANCEL_AMOUNT_EXCEEDED`: 취소 가능 잔액 초과 |
 | 409 | `INVALID_STATE_TRANSITION`: DONE/PARTIAL_CANCELED 외 상태에서 취소 시도 |
+| 503 | `CANCEL_CIRCUIT_OPEN`: PG 취소 서킷이 열려 보내지 않음. 잠시 후 다시 요청 |
 
 ---
 
