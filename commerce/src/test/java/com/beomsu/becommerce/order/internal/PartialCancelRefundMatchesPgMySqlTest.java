@@ -26,6 +26,8 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.when;
 
 /**
@@ -62,6 +64,8 @@ class PartialCancelRefundMatchesPgMySqlTest extends StockReservationTestSupport 
     void paidOrder() {
         when(pgClient.approve(any())).thenAnswer(i -> pg.approve(i.getArgument(0)));
         when(pgClient.cancel(any())).thenAnswer(i -> pg.cancel(i.getArgument(0)));
+        when(pgClient.lookupCancellation(anyString(), nullable(String.class)))
+                .thenAnswer(i -> pg.lookupCancellation(i.getArgument(0), i.getArgument(1)));
         paymentKey = "pk-" + UUID.randomUUID();
         orderNo = order(userId, product(1));
         pay(orderNo, userId, paymentKey);
@@ -124,28 +128,33 @@ class PartialCancelRefundMatchesPgMySqlTest extends StockReservationTestSupport 
     }
 
     @Test
-    @DisplayName("응답을 잃은 취소를 같은 금액으로 다시 보내면 한 번만 환불된다")
-    void sameAmountRetryAfterLostResponse() {
+    @DisplayName("응답을 잃은 취소를 같은 키로 다시 보내면 PG 조회로 확정해 한 번만 환불된다")
+    void sameKeyRetryAfterLostResponse() {
         pg.failNextCancel(LedgerPgStub.Fault.LOSE_RESPONSE);
-        assertThat(cancel(3_000)).isZero();
+        String key = UUID.randomUUID().toString();
+        assertThat(cancel(3_000, key)).isZero();
 
-        long answered = cancel(3_000);
+        long answered = cancel(3_000, key);
 
         assertThat(answered).isEqualTo(3_000);
+        assertThat(pg.cancelCalls()).hasSize(1);
         assertAllAgree(answered);
     }
 
     @Test
-    @DisplayName("응답을 잃은 뒤 다른 금액은 거절되고, 앞 금액을 다시 보내면 앞 금액만 한 번 반영된다")
-    void previousAmountResolvesLostResponse() {
+    @DisplayName("응답을 잃은 뒤 다른 키의 취소는 PG 로 보내지 않고, 앞 키를 다시 보내면 앞 금액만 한 번 반영된다")
+    void previousKeyResolvesLostResponse() {
         pg.failNextCancel(LedgerPgStub.Fault.LOSE_RESPONSE);
-        assertThat(cancel(3_000)).isZero();
+        String key = UUID.randomUUID().toString();
+        assertThat(cancel(3_000, key)).isZero();
         assertThat(cancel(4_000)).isZero();
+        assertThat(cancel(3_000)).as("금액이 같아도 새 키는 새 취소다").isZero();
         assertThat(ledgerRefunded()).isZero();
 
-        long answered = cancel(3_000);
+        long answered = cancel(3_000, key);
 
         assertThat(answered).isEqualTo(3_000);
+        assertThat(pg.cancelCalls()).hasSize(1);
         assertAllAgree(answered);
     }
 
@@ -182,9 +191,10 @@ class PartialCancelRefundMatchesPgMySqlTest extends StockReservationTestSupport 
             release.countDown();
         }
 
-        assertThat(waiting.get(30, TimeUnit.SECONDS)).as("나중에 반영하려던 쪽은 거절").isZero();
-        assertThat(answeredCard).isEqualTo(fast - 2_000);
-        assertAllAgree(answeredCard);
+        assertThat(answeredCard).as("앞 취소가 PG 에 가 있는 동안 온 취소는 거절").isZero();
+        long refunded = waiting.get(30, TimeUnit.SECONDS);
+        assertThat(refunded).isEqualTo(slow - 2_000);
+        assertAllAgree(refunded);
         assertThat(jdbc.queryForList(
                 "select amount from point_histories where order_no = ? and type = 'REFUND'", Long.class, orderNo))
                 .containsExactly(2_000L);
@@ -192,8 +202,12 @@ class PartialCancelRefundMatchesPgMySqlTest extends StockReservationTestSupport 
 
     /** @return 고객에게 성공으로 답한 카드 환불액. 거절이면 0 */
     private long cancel(long amount) {
+        return cancel(amount, UUID.randomUUID().toString());
+    }
+
+    private long cancel(long amount, String key) {
         try {
-            return cancelService.cancel(orderNo, amount, "부분 취소", userId, UUID.randomUUID().toString()).refundedCard();
+            return cancelService.cancel(orderNo, amount, "부분 취소", userId, key).refundedCard();
         } catch (RuntimeException e) {
             System.out.printf("취소 %d 거절: %s%n", amount, e.getMessage());
             return 0;

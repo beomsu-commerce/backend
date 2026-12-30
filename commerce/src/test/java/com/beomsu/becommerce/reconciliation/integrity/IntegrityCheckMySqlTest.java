@@ -36,7 +36,7 @@ class IntegrityCheckMySqlTest {
     @Autowired JdbcTemplate jdbc;
 
     @Test
-    @DisplayName("불변식 11개가 실제 스키마에서 돌고 빈 DB 에서는 모두 0 이다")
+    @DisplayName("불변식 12개가 실제 스키마에서 돌고 빈 DB 에서는 모두 0 이다")
     void allInvariantsRunOnMigratedSchema() {
         Map<Invariant, Long> counts = service.count(Duration.ZERO);
 

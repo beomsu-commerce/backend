@@ -34,7 +34,8 @@ class CustomerCancelAdminControllerTest {
     void reasonStaysOutOfAuditLog() throws Exception {
         when(service.close(7L, "첫 줄\n둘째 줄", "admin2")).thenReturn(new CustomerCancelAdminService.CustomerCancelView(
                 7L, "ORD-1", null, 3_000L, 0, 0, 3_000, CustomerCancelStatus.CLOSED_BY_OPERATOR, 0, Instant.EPOCH,
-                null, Instant.EPOCH, "admin2", "첫 줄\n둘째 줄", Instant.EPOCH, 30L));
+                null, Instant.EPOCH, "admin2", "첫 줄\n둘째 줄", Instant.EPOCH, 30L,
+                1L, 1, "[CC-x]", Instant.EPOCH, null, null, Instant.EPOCH, null, null, null));
         Logger audit = (Logger) LoggerFactory.getLogger("AUDIT");
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();

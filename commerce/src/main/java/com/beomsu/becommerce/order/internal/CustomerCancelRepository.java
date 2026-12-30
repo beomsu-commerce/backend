@@ -26,7 +26,18 @@ public interface CustomerCancelRepository extends JpaRepository<CustomerCancel, 
 
     long countByOrderNo(String orderNo);
 
-    /** 주문 행을 먼저 잠근 뒤에 부른다. 실패 기록만 이 행을 혼자 잠근다. */
+    /** 이 주문에 카드 환불 여부가 정해지지 않은 취소가 있는지. */
+    boolean existsByInFlightOrderNo(String orderNo);
+
+    Optional<CustomerCancel> findFirstByOrderNoOrderByIdDesc(String orderNo);
+
+    /** 조회할 때가 된 결과 모름 행. {@code SENDING} 의 다음 시각은 임대가 끝나는 시각이다. */
+    @Query("select c.id from CustomerCancel c where c.nextRetryAt <= :now and c.status in ("
+            + "com.beomsu.becommerce.order.internal.CustomerCancelStatus.SENDING, "
+            + "com.beomsu.becommerce.order.internal.CustomerCancelStatus.OUTCOME_UNKNOWN) order by c.nextRetryAt")
+    List<Long> findUnresolvedDue(@Param("now") Instant now, Pageable page);
+
+    /** 주문이나 결제도 잠그는 트랜잭션은 그 둘을 먼저 잠근 뒤에 부른다. 이 행을 잡은 채 주문이나 결제를 잠그지 않는다. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from CustomerCancel c where c.id = :id")
     Optional<CustomerCancel> findByIdForUpdate(@Param("id") long id);

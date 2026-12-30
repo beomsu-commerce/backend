@@ -1072,9 +1072,9 @@ CREATE TABLE stock_checks (
 );
 ```
 
-### 12.11 정산할 고객 취소 (customer_cancels, V89, ADR-098)
+### 12.11 고객 취소 (customer_cancels, V89, V90, ADR-098, ADR-099)
 
-고객 취소 하나를 한 행으로 적는다. 카드 몫이 있으면 장부 반영과 같은 트랜잭션에서 `SETTLING`으로 넣고 주문 정산이 끝나면 `SETTLED`가 된다. 외래 키는 두지 않는다. 열의 뜻은 ADR-098 2절.
+고객 취소 하나를 한 행으로 적는다. 카드 몫이 있으면 PG에 보내기 전에 `SENDING`으로 넣는다. 장부에 반영되면 `SETTLING`, 주문 정산이 끝나면 `SETTLED`가 된다. 결과를 모르면 `OUTCOME_UNKNOWN`, 환불되지 않은 것으로 확정하면 `NOT_CANCELED`다. `in_flight_order_no`는 `SENDING`과 `OUTCOME_UNKNOWN`에서만 채우는 유니크 열이라 한 주문에 확인 중인 카드 취소는 하나뿐이다. 외래 키는 두지 않는다. 열의 뜻은 ADR-098, ADR-099 2절.
 
 ```sql
 CREATE TABLE customer_cancels (
@@ -1089,7 +1089,7 @@ CREATE TABLE customer_cancels (
     plan_fully           BOOLEAN      NOT NULL,
     line_refund          BIGINT       NULL,
     below_minimum_policy VARCHAR(10)  NULL,
-    status               ENUM('CLOSED_BY_OPERATOR','SETTLED','SETTLING') NOT NULL,
+    status               ENUM('CLOSED_BY_OPERATOR','NOT_CANCELED','OUTCOME_UNKNOWN','SENDING','SETTLED','SETTLING') NOT NULL,
     refunded_point       BIGINT       NULL,
     refunded_wallet      BIGINT       NULL,
     fully_canceled       BOOLEAN      NULL,
@@ -1103,9 +1103,24 @@ CREATE TABLE customer_cancels (
     unrecovered_earn     BIGINT       NULL,
     created_at           DATETIME(6)  NOT NULL,
     PRIMARY KEY (id),
+    payment_id           BIGINT       NULL,
+    cancel_seq           INT          NULL,
+    marker               VARCHAR(40)  NULL,
+    cancel_reason        VARCHAR(400) NULL,
+    lease_until          DATETIME(6)  NULL,
+    claimed_at           DATETIME(6)  NULL,
+    in_flight_order_no   VARCHAR(64)  NULL,
+    unknown_reason       VARCHAR(100) NULL,
+    pg_transaction_key   VARCHAR(200) NULL,
+    settling_at          DATETIME(6)  NULL,
+    resolved_by          VARCHAR(100) NULL,
+    resolve_reason       VARCHAR(500) NULL,
+    resolved_at          DATETIME(6)  NULL,
     CONSTRAINT uk_customer_cancels_request UNIQUE (order_no, request_key),
     INDEX idx_customer_cancels_due (status, next_retry_at),
-    INDEX idx_customer_cancels_age (status, created_at)
+    INDEX idx_customer_cancels_age (status, created_at),
+    CONSTRAINT uk_customer_cancels_in_flight UNIQUE (in_flight_order_no),
+    INDEX idx_customer_cancels_settling (status, settling_at)
 );
 ```
 

@@ -47,12 +47,16 @@
 | 404 | `STOCK_CHECK_NOT_FOUND` | 재고 확인 항목 없음 |
 | 409 | `STOCK_CHECK_ALREADY_DECIDED` | 이미 끝난 재고 확인. 수량은 바뀌지 않음 |
 | 409 | `STOCK_CHECK_RESTORE_FAILED` | 재고 행이 없는 상품이 있어 되돌리지 못함. 결정은 남지 않음 |
-| 409 | `PREVIOUS_CANCEL_UNRESOLVED` | 결과를 모르는 앞 취소의 응답이 돌아와 이번 취소는 반영하지 않음. 카드 환불분이 앞 취소와 같아지는 총액으로 다시 요청(ADR-096) |
+| 409 | `PREVIOUS_CANCEL_UNRESOLVED` | 결과를 모르는 앞 취소의 응답이 돌아와 이번 취소는 반영하지 않음. 주문의 고객 취소에서는 나가지 않고 504 `CANCEL_OUTCOME_UNKNOWN`으로 답함(ADR-099) |
+| 409 | `CANCEL_NOT_PERFORMED` | 결과를 몰랐던 취소가 환불되지 않은 것으로 확정됨. 같은 멱등키의 재요청에 나감. 새 키로 다시 취소(ADR-099) |
+| 409 | `CANCEL_RESOLUTION_REJECTED` | 관리자의 확정이 PG 조회 결과와 맞지 않음 |
+| 409 | `CANCEL_BALANCE_CONFIRM_REQUIRED` | 「환불되지 않음」 확정인데 PG의 남은 금액이 장부와 다름. 확인한 금액을 `confirmedPgBalance`로 다시 보냄 |
+| 503 | `CANCEL_LOOKUP_UNAVAILABLE` | 확정하려는데 PG 조회를 할 수 없음 |
 | 409 | `PAYMENT_ALREADY_SETTLED` | 이미 전액 취소된 결제의 취소 |
 | 409 | `CANCEL_NOT_RETRYABLE` | PG가 취소를 거절하기로 확정. 다시 보내도 결과가 같음 |
 | 503 | `CANCEL_CIRCUIT_OPEN` | PG 취소 서킷이 열려 보내지 않음. 잠시 후 다시 요청 |
 | 503 | `CANCEL_CONNECT_FAILED` | PG에 요청을 보내지 못함(연결 실패, 경로 없음, 취소 미지원) |
-| 504 | `CANCEL_OUTCOME_UNKNOWN` | PG가 처리했는지 모름(타임아웃, 5xx, 모르는 오류 코드, 취소 금액이 없는 응답). 취소됐을 수 있음 |
+| 504 | `CANCEL_OUTCOME_UNKNOWN` | 환불됐는지 확인 중(타임아웃, 5xx, 모르는 오류 코드, 취소 금액이 없는 응답, 앞 취소의 응답, 장부 반영 거절). 환불됐을 수도 아닐 수도 있음. 서버가 PG 조회로 확정(ADR-099) |
 | 409 | `LINE_ALREADY_CANCELED` | 이미 취소된 줄 |
 | 409 | `COUPON_REFUND_NEGATIVE` | 할인 회수 정책에서 이 줄을 취소하면 환불이 음수. 전액 취소로만 끝낼 수 있음 |
 | 404 | `COUPON_NOT_FOUND` | 쿠폰 코드 없음 |
@@ -123,13 +127,16 @@
 |---|---|---|
 | 200 | 취소가 끝남 | 결과를 보임 |
 | 202 `CANCEL_SETTLEMENT_PENDING` | 카드는 환불됨. 포인트, 재고, 주문 상태 정리가 남음 | 완료로 보이지 않음. 같은 멱등키로 다시 요청해 결과를 받음 |
-| 409 `CANCEL_IN_PROGRESS` | 같은 주문의 앞 취소를 마무리하는 중. 이번 요청은 처리하지 않음 | 주문을 다시 조회 |
+| 504 `CANCEL_OUTCOME_UNKNOWN` | 환불됐는지 확인 중. 아직 환불된 것이 아닐 수 있음 | 환불됐다고 보이지 않음. 새로 취소하지 않고, 같은 멱등키로 다시 요청하거나 주문 조회의 `lastCancel`을 봄 |
+| 409 `CANCEL_NOT_PERFORMED` | 환불되지 않은 것으로 확정 | 새 멱등키로 다시 취소 |
+| 409 `CANCEL_IN_PROGRESS` | 같은 주문의 앞 취소를 마무리하거나 확인하는 중. 이번 요청은 처리하지 않음 | 주문을 다시 조회 |
 | 422 `IDEMPOTENCY_KEY_REUSED` | 같은 키를 다른 금액, 주문, 사용자에 씀 | 주문을 다시 조회 |
 
-- 200을 받을 때까지 같은 취소는 같은 멱등키로 보낸다. 네트워크 오류와 5xx 뒤에도 같다
+- 200이나 409 `CANCEL_NOT_PERFORMED`를 받을 때까지 같은 취소는 같은 멱등키로 보낸다. 네트워크 오류와 5xx 뒤에도 같다
 - 202, 409, 422를 받았다고 새 키로 자동으로 다시 보내지 않는다. 새 취소가 되어 두 번 환불될 수 있다
 - 같은 키의 재요청은 새 환불 없이 처음 취소의 결과를 받는다. 멱등 기록이 지워진 뒤에도 같다
-- 정산이 남은 주문의 새 취소는 409다
+- 정산이 남았거나 환불 여부를 확인 중인 주문의 새 취소는 409다
+- 같은 키의 재요청은 PG에 취소를 다시 보내지 않는다. 결과를 모르면 PG 조회만 한다. 첫 재요청은 바로 조회하고 그 뒤는 다음 조회 시각이 지나야 조회한다
 
 ### `POST /api/v1/orders/{orderNo}/items/{orderItemId}/cancel`: 줄 취소
 
@@ -161,7 +168,13 @@
   ],
   "paymentStatus": "DONE",           // 대표(최신) 결제 상태. 결제 시도가 없으면 null
   "expiresAt": "2026-07-05T12:30:00Z",
-  "createdAt": "2026-07-05T12:00:00Z"
+  "createdAt": "2026-07-05T12:00:00Z",
+  "lastCancel": {                    // 마지막 취소. 취소한 적이 없으면 null
+    "status": "CHECKING",
+    "cardAmount": 3000,
+    "orderItemId": null,             // 줄 취소면 그 줄
+    "requestedAt": "2026-07-05T12:10:00Z"
+  }
 }
 ```
 
@@ -170,6 +183,15 @@
   → 주문 단위 폴링으로도 확정을 확인할 수 있다.
 - 소유권 검증: principal의 userId로 주문 소유자만 조회(IDOR 방지).
   → 남의 주문은 403 `ORDER_FORBIDDEN`
+- `lastCancel.status`(ADR-099). 고객이 다시 요청하지 않아도 결과를 알 수 있다. 알림은 보내지 않는다
+
+| `status` | 뜻 |
+|---|---|
+| `CHECKING` | 환불됐는지 확인 중 |
+| `NOT_REFUNDED` | 환불되지 않음. 새로 취소 |
+| `PROCESSING` | 카드는 환불됐고 나머지를 처리 중 |
+| `COMPLETED` | 취소가 끝남 |
+| `CONTACT_SUPPORT` | 담당자가 마감. 고객센터 안내 |
 
 ---
 
@@ -277,16 +299,15 @@
 서버 내부 처리:
 - 멱등키 → `cancelAmount ≤ balanceAmount` 검증(조건부 UPDATE) → PG 취소 호출
 - payment_cancels 기록 + balance 차감 + 역분개 + outbox 이벤트
-- 고객 취소의 PG 타임아웃은 `CANCEL_OUTCOME_UNKNOWN`(504). 장부는 바꾸지 않고 복구 배치도 고객 취소는 다루지 않는다(ADR-095)
+- 고객 취소의 PG 타임아웃은 `CANCEL_OUTCOME_UNKNOWN`(504). 장부는 바꾸지 않는다. 서버가 PG 조회로 확정한다(ADR-099)
 - PG의 "이미 취소됨"은 요청 금액이 장부 잔액과 같을 때만 반영한다. 장부가 이미 전액 취소면 `PAYMENT_ALREADY_SETTLED`(409)이고 성공으로 답하지 않는다
-- PG 응답의 취소 금액(`lastTransactionKey`와 거래키가 같은 `cancels[]` 항목)이 요청과 같을 때만 반영한다(ADR-096). 금액이 없으면 504, 다르면 409 `PREVIOUS_CANCEL_UNRESOLVED`이고 메시지에 앞 취소의 카드 금액이 있다
+- PG 응답의 취소 금액(`lastTransactionKey`와 거래키가 같은 `cancels[]` 항목)이 요청과 같을 때만 반영한다(ADR-096). 금액이 없거나 다르면 504이고 장부에 반영하지 않는다
 
 | 에러 | code |
 |---|---|
 | 409 | `CANCEL_AMOUNT_EXCEEDED`: 취소 가능 잔액 초과 |
 | 409 | `INVALID_STATE_TRANSITION`: DONE/PARTIAL_CANCELED 외 상태에서 취소 시도 |
 | 409 | `CANCEL_IN_PROGRESS`: 같은 결제의 강제 취소가 진행 중이거나 다른 고객 취소가 먼저 끝남 |
-| 409 | `PREVIOUS_CANCEL_UNRESOLVED`: 결과를 모르는 앞 취소의 응답이 재생됨. 메시지의 카드 환불분에 먼저 환불되는 포인트와 월렛 잔액을 더한 총액으로 다시 요청 |
 | 409 | `PAYMENT_ALREADY_SETTLED`: 이미 전액 취소된 결제(PG에 보내는 동안 강제 취소가 끝난 경우 포함) |
 | 409 | `CANCEL_NOT_RETRYABLE` / `CANCEL_STATE_MISMATCH`: PG의 확정 거절 / 장부와 PG 불일치 |
 | 503 | `CANCEL_CIRCUIT_OPEN` / `CANCEL_CONNECT_FAILED`: PG에 보내지 않음. 잠시 후 다시 요청 |
@@ -396,14 +417,28 @@
 - 같은 주문의 줄 취소가 정산 전이면 `RESTORED`는 409 `CANCEL_IN_PROGRESS`
 - 결정한 관리자는 인증 정보에서 가져오고 감사 로그 `AUDIT`에 남긴다
 
-### 정산이 남은 고객 취소 (ADR-098)
+### 마치지 못한 고객 취소 (ADR-098, ADR-099)
 
 | 메서드 | 경로 | 내용 |
 |---|---|---|
-| GET | `/api/v1/admin/customer-cancels?status=SETTLING` | 목록. `status`는 `SETTLING`(기본), `SETTLED`, `CLOSED_BY_OPERATOR`. 오래된 순 20건 페이지 |
-| POST | `/api/v1/admin/customer-cancels/{id}/close` | `{"reason": "..."}`. 필수, 500자 이하. 정산을 더 시도하지 않고 닫음 |
+| GET | `/api/v1/admin/customer-cancels?status=SETTLING` | 목록. `status`는 `SETTLING`(기본), `SENDING`, `OUTCOME_UNKNOWN`, `NOT_CANCELED`, `SETTLED`, `CLOSED_BY_OPERATOR`. 오래된 순 20건 페이지 |
+| POST | `/api/v1/admin/customer-cancels/{id}/resolve` | 결과를 모르는 취소의 확정. 아래 본문 |
+| POST | `/api/v1/admin/customer-cancels/{id}/close` | `{"reason": "..."}`. 필수, 500자 이하. 더 시도하지 않고 닫음. 장부를 움직이지 않음 |
 
-- 마감한 관리자는 인증 정보에서 가져온다
+```json
+{ "decision": "REFUNDED", "reason": "PG 화면에서 확인", "pgTransactionKey": "..." }
+{ "decision": "NOT_REFUNDED", "reason": "PG에 취소가 없음", "confirmedPgBalance": 10000 }
+```
+
+| `decision` | 처리 | 거절(409 `CANCEL_RESOLUTION_REJECTED`) |
+|---|---|---|
+| `REFUNDED` | PG 조회에서 그 거래키를 찾아 장부에 반영하고 정산 | 거래가 없음, `DONE`이 아님, 금액이 카드 몫과 다름, 장부가 이미 씀, 강제 취소나 다른 고객 취소의 거래 |
+| `NOT_REFUNDED` | `NOT_CANCELED`로 닫고 새 취소를 받음 | PG에 이 취소의 표식이나 거래키가 있음 |
+
+- 임대 3분과 유예(기본 30분)가 모두 지난 뒤에만 확정하고 마감함. 그 전에는 409 `INVALID_STATE_TRANSITION`
+- `REFUNDED`는 `SENDING`, `OUTCOME_UNKNOWN`, `NOT_CANCELED`에, `NOT_REFUNDED`와 결과를 모르는 행의 마감은 `SENDING`, `OUTCOME_UNKNOWN`에만 됨
+- 금액과 환불 시각은 사람이 넣지 않고 PG 조회에서 가져옴
+- 관리자는 인증 정보에서 가져오고 감사 로그에는 관리자, 번호, 결정만 남김
 - 마감은 포인트, 월렛, 적립, 재고를 움직이지 않는다. 확인 절차는 [43번 문서](43-강제취소-주문-확인-절차.md)
 
 ---
@@ -416,6 +451,7 @@
 |---|---|---|
 | 복구 배치 | 1분 | `UNKNOWN`/`IN_PROGRESS` T분 초과 건 → PG 조회 → 확정/망취소 |
 | 강제 취소 확정 | 1분 | 임대가 지난 `EXECUTING`과 `OUTCOME_UNKNOWN` → PG 취소 이력 조회 → `EXECUTED`/`FAILED`/유지. `app.recovery.enabled`가 켠다 |
+| 고객 취소 확정 | 1분 | 임대가 지난 `SENDING`과 `OUTCOME_UNKNOWN` → PG 취소 이력 조회 → 정산/`NOT_CANCELED`/유지. 취소를 보내지 않음. `app.recovery.enabled`가 켠다(ADR-099) |
 | 보상 배치 | 1분 | `compensation_tasks` PENDING + `next_retry_at` 도래 건 실행, 백오프 재시도 |
 | Outbox 발행 | 5초 폴링 | PENDING → Kafka 발행 → PUBLISHED. 별도 배치: 5분 이상 미발행 감지 알림 + 재발행 |
 | 주문 만료 | 1분 | PENDING_PAYMENT 30분 초과 → EXPIRED (가상계좌 확장 시 dueDate 스캔도 여기) |

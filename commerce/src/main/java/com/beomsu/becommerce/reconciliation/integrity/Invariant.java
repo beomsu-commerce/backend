@@ -90,10 +90,23 @@ public enum Invariant {
             SELECT c.order_no AS ref FROM stock_checks c WHERE c.status = 'PENDING' AND c.created_at < ?""",
             Duration.ofHours(24)),
 
-    /** 카드는 환불됐고 주문 정산이 10분 넘게 남았다(ADR-098). 배치는 1분 뒤부터 잇는다. 유예와 무관한 고정 기준. */
+    /**
+     * 카드는 환불됐고 주문 정산이 10분 넘게 남았다(ADR-098). 배치는 1분 뒤부터 잇는다. 조회로 뒤늦게 확정한 취소가 바로
+     * 울리지 않게 {@code SETTLING} 이 된 시각부터 센다(ADR-099). 유예와 무관한 고정 기준.
+     */
     CANCEL_SETTLEMENT_OVERDUE("""
-            SELECT c.order_no AS ref FROM customer_cancels c WHERE c.status = 'SETTLING' AND c.created_at < ?""",
-            Duration.ofMinutes(10));
+            SELECT c.order_no AS ref FROM customer_cancels c WHERE c.status = 'SETTLING'
+              AND COALESCE(c.settling_at, c.created_at) < ?""",
+            Duration.ofMinutes(10)),
+
+    /**
+     * 카드 환불 여부가 40분 넘게 정해지지 않았다(ADR-099). 자동 확정은 임대 3분과 유예 30분 뒤에 끝나므로 사람이 볼 것만
+     * 남는다. 유예와 무관한 고정 기준.
+     */
+    CANCEL_OUTCOME_OVERDUE("""
+            SELECT c.order_no AS ref FROM customer_cancels c WHERE c.status IN ('SENDING', 'OUTCOME_UNKNOWN')
+              AND c.created_at < ?""",
+            Duration.ofMinutes(40));
 
     private final String sql;
     private final Duration fixedAge;

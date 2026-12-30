@@ -5,15 +5,23 @@ import com.beomsu.becommerce.shared.AppClock;
 import com.beomsu.becommerce.order.OrderCouponSubsidyChangedEvent;
 import com.beomsu.becommerce.order.catalog.StockDeductionService;
 import com.beomsu.becommerce.order.internal.RefundAllocator.RefundAllocation;
+import com.beomsu.becommerce.payment.CustomerCancelHook;
 import com.beomsu.becommerce.payment.PaymentService;
 import com.beomsu.becommerce.point.PointService;
+import com.beomsu.becommerce.shared.Money;
 import com.beomsu.becommerce.wallet.WalletService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -33,6 +41,17 @@ import java.util.UUID;
  */
 @Component
 class CancelTx {
+
+    private static final Logger log = LoggerFactory.getLogger(CancelTx.class);
+
+    /** PG 에 보내는 요청의 임대. PG 시간 제한보다 넉넉해야 보낸다(ADR-099). */
+    static final Duration SEND_LEASE = Duration.ofMinutes(3);
+    /** 유예의 하한. 강제 취소와 같다(ADR-095). */
+    private static final Duration MIN_MISSING_GRACE = Duration.ofMinutes(5);
+
+    /** 임대가 끝난 뒤 이만큼 지나야 「환불되지 않음」으로 닫거나 사람이 확정한다. */
+    @Value("${app.cancel.missing-grace:30m}")
+    private Duration missingGrace = Duration.ofMinutes(30);
 
     private final OrderRepository orderRepository;
     private final PaymentService paymentService;
@@ -189,10 +208,15 @@ class CancelTx {
                 rowsSeen, cancelSeq, claimedAt, CancelRequestRef.ofLine(UUID.randomUUID().toString(), orderItemId));
     }
 
+    /** 정산이 남았거나 카드 환불 여부가 정해지지 않은 취소가 있으면 새 취소를 받지 않는다(ADR-098, ADR-099). */
     private void rejectWhileSettling(String orderNo) {
         if (customerCancels.findSettlingId(orderNo).isPresent()) {
             throw new CancelRejectedException("CANCEL_IN_PROGRESS",
                     "같은 주문의 앞 취소를 마무리하는 중입니다. 잠시 뒤 주문을 다시 조회해 주세요.");
+        }
+        if (customerCancels.existsByInFlightOrderNo(orderNo)) {
+            throw new CancelRejectedException("CANCEL_IN_PROGRESS",
+                    "같은 주문의 앞 취소가 환불됐는지 확인 중입니다. 새로 취소하지 말고 잠시 뒤 주문을 조회해 주세요.");
         }
     }
 
@@ -214,10 +238,231 @@ class CancelTx {
         }
     }
 
-    /** 장부 반영 트랜잭션에 참여해 「정산할 취소」를 남긴다. 실패하면 PG 환불이 장부에서 빠지므로 행을 넣는 일만 한다. */
+    /** PG 에 보내기 직전에 남긴 행. */
+    record Sent(long cancelId, String pgReason, Instant leaseUntil) {
+    }
+
+    /**
+     * PG 에 보내기 직전의 행을 남긴다(ADR-099). 순번을 읽은 트랜잭션에 참여한다. 같은 주문이나 같은 키의 행이 먼저
+     * 들어갔으면 PG 에 보내기 전에 거절한다.
+     */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void recordApplied(String orderNo, Plan plan) {
-        customerCancels.saveAndFlush(CustomerCancel.settling(orderNo, plan));
+    public Sent recordSending(String orderNo, Plan plan, long paymentId, int cancelSeq, String reason) {
+        CustomerCancel row;
+        try {
+            row = customerCancels.saveAndFlush(
+                    CustomerCancel.sending(orderNo, plan, paymentId, cancelSeq, reason, SEND_LEASE));
+        } catch (DataIntegrityViolationException | PessimisticLockingFailureException e) {
+            log.warn("보내기 전 행을 넣지 못함 orderNo={} kind={}", orderNo, e.getClass().getSimpleName());
+            throw new CancelRejectedException("CANCEL_IN_PROGRESS",
+                    "같은 주문의 다른 취소가 진행 중입니다. 잠시 뒤 주문을 다시 조회해 주세요.");
+        }
+        return new Sent(row.getId(), row.reasonForPg(), row.getLeaseUntil());
+    }
+
+    /**
+     * 장부 반영 트랜잭션에 참여해 행을 「정산할 취소」로 바꾼다. 실패하면 PG 환불이 장부에서 빠지므로 행을 바꾸는 일만 한다.
+     * 환불되지 않았다고 닫거나 사람이 마감한 행에 늦게 온 성공도 받는다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordApplied(long cancelId, String transactionKey) {
+        CustomerCancel row = customerCancels.findByIdForUpdate(cancelId)
+                .orElseThrow(() -> new IllegalStateException("취소 행이 없습니다: " + cancelId));
+        CustomerCancelStatus status = row.getStatus();
+        if (status == CustomerCancelStatus.SETTLING || status == CustomerCancelStatus.SETTLED) {
+            throw new IllegalStateException("이미 반영한 취소 행입니다: " + cancelId);
+        }
+        if (!status.unresolved()) {
+            log.error("닫은 고객 취소의 환불이 늦게 확인됨 cancelId={} orderNo={} status={}", cancelId, row.getOrderNo(), status);
+        }
+        row.refunded(transactionKey);
+        customerCancels.saveAndFlush(row);
+    }
+
+    /** 보내지 않았거나 PG 가 거절을 확정한 취소의 행을 지운다. {@code SENDING} 일 때만 지운다. */
+    @Transactional
+    public void discardSending(String orderNo, long cancelId) {
+        Order order = lockOrder(orderNo);
+        customerCancels.findByIdForUpdate(cancelId)
+                .filter(row -> row.getStatus() == CustomerCancelStatus.SENDING)
+                .ifPresent(row -> {
+                    releaseClaimOf(order, row);
+                    customerCancels.delete(row);
+                    customerCancels.flush();
+                });
+    }
+
+    /** 첫 전송의 결과를 모른다. 거래키는 PG 가 취소했다고 답한 경우에만 있다. */
+    @Transactional
+    public void markUnknown(long cancelId, String why, String transactionKey) {
+        customerCancels.findByIdForUpdate(cancelId)
+                .filter(row -> row.getStatus().unresolved())
+                .ifPresent(row -> {
+                    if (row.getStatus() == CustomerCancelStatus.SENDING) {
+                        row.unknown(why);
+                    }
+                    if (transactionKey != null) {
+                        row.pgTransactionKey(transactionKey);
+                    }
+                    customerCancels.saveAndFlush(row);
+                });
+    }
+
+    /** PG 를 조회해 확정할 취소. */
+    record Probe(long cancelId, String orderNo, long paymentId, String marker, String pgTransactionKey,
+                 long cardAmount) {
+        static Probe of(CustomerCancel row) {
+            return new Probe(row.getId(), row.getOrderNo(), row.getPaymentId(), row.getMarker(),
+                    row.getPgTransactionKey(), row.getPlanCard());
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public List<Long> dueUnknown(int limit) {
+        return customerCancels.findUnresolvedDue(AppClock.now(), PageRequest.of(0, limit));
+    }
+
+    /**
+     * 임대가 지난 {@code SENDING} 은 결과 모름으로 옮기고 다음 조회 시각을 먼저 민 뒤, 조회할 대상을 돌려준다. 다음 조회
+     * 시각 전이면 비어 있다. 여러 서버가 같은 행을 겹쳐 조회하지 않고, 고객의 재요청이 PG 를 두드리지 않는다.
+     *
+     * @param byRequest 고객의 재요청이면 아직 한 번도 조회하지 않은 행은 바로 조회한다
+     */
+    @Transactional
+    public Optional<Probe> prepareLookup(long cancelId, boolean byRequest) {
+        CustomerCancel row = customerCancels.findByIdForUpdate(cancelId).orElse(null);
+        if (row == null || !row.lookupDue(byRequest)) {
+            return Optional.empty();
+        }
+        if (row.getStatus() == CustomerCancelStatus.SENDING && !row.getLeaseUntil().isAfter(AppClock.now())) {
+            row.unknown("NO_RESULT");
+        }
+        if (row.getStatus() != CustomerCancelStatus.OUTCOME_UNKNOWN) {
+            return Optional.empty();
+        }
+        row.scheduleLookup(graceEnd(row));
+        customerCancels.saveAndFlush(row);
+        return Optional.of(Probe.of(row));
+    }
+
+    @Transactional
+    public void noteLookup(long cancelId, String kind) {
+        customerCancels.findByIdForUpdate(cancelId)
+                .filter(row -> row.getStatus() == CustomerCancelStatus.OUTCOME_UNKNOWN)
+                .ifPresent(row -> {
+                    row.lookupResult(kind);
+                    customerCancels.saveAndFlush(row);
+                });
+    }
+
+    /** 조회에서 이 취소의 환불을 찾았다. 잠금 순서는 주문, 결제, 취소 행이다. */
+    @Transactional
+    public boolean confirmLookedUp(Probe probe, String transactionKey, Instant canceledAt) {
+        lockOrder(probe.orderNo());
+        paymentService.lockCardBalance(probe.paymentId());
+        CustomerCancel row = customerCancels.findByIdForUpdate(probe.cancelId()).orElse(null);
+        return row != null && row.getStatus() == CustomerCancelStatus.OUTCOME_UNKNOWN
+                && applyToLedger(row, transactionKey, canceledAt);
+    }
+
+    /**
+     * 조회에 이 취소가 없다. 유예가 지난 뒤 보낸 조회이고 PG 의 남은 금액이 장부와 같을 때만 환불되지 않음으로 닫는다.
+     * PG 가 취소했다고 답했던 취소는 닫지 않는다.
+     */
+    @Transactional
+    public boolean closeNotCanceled(Probe probe, long pgBalance, Instant queriedAt) {
+        Order order = lockOrder(probe.orderNo());
+        long ledgerBalance = paymentService.lockCardBalance(probe.paymentId());
+        CustomerCancel row = customerCancels.findByIdForUpdate(probe.cancelId()).orElse(null);
+        if (row == null || row.getStatus() != CustomerCancelStatus.OUTCOME_UNKNOWN || row.getPgTransactionKey() != null
+                || !queriedAt.isAfter(graceEnd(row)) || ledgerBalance != pgBalance) {
+            return false;
+        }
+        releaseClaimOf(order, row);
+        row.notCanceled();
+        customerCancels.saveAndFlush(row);
+        return true;
+    }
+
+    /** 사람이 확정할 수 있는 행인지 본다. 「환불됨」은 환불되지 않음으로 닫은 행에도 허용한다. */
+    @Transactional(readOnly = true)
+    public Probe confirmTarget(long cancelId, boolean refunded) {
+        CustomerCancel row = customerCancels.findById(cancelId)
+                .orElseThrow(() -> CustomerCancelAdminService.notFound(cancelId));
+        requireConfirmable(row, refunded);
+        return Probe.of(row);
+    }
+
+    @Transactional
+    public void resolveRefunded(Probe probe, String transactionKey, Instant canceledAt, String admin, String reason) {
+        lockOrder(probe.orderNo());
+        paymentService.lockCardBalance(probe.paymentId());
+        CustomerCancel row = customerCancels.findByIdForUpdate(probe.cancelId()).orElseThrow();
+        requireConfirmable(row, true);
+        if (!applyToLedger(row, transactionKey, canceledAt)) {
+            throw new OrderException("CANCEL_STATE_MISMATCH",
+                    "장부에 반영할 수 없습니다. 순번이 이미 쓰였거나 잔액이 맞지 않습니다. 대사로 넘기고 마감하세요.");
+        }
+        row.resolvedBy(admin, reason);
+        customerCancels.saveAndFlush(row);
+    }
+
+    /** @param confirmedPgBalance PG 의 남은 금액이 장부와 다를 때 사람이 확인하고 다시 보낸 값 */
+    @Transactional
+    public void resolveNotRefunded(Probe probe, long pgBalance, Long confirmedPgBalance, String admin, String reason) {
+        Order order = lockOrder(probe.orderNo());
+        long ledgerBalance = paymentService.lockCardBalance(probe.paymentId());
+        CustomerCancel row = customerCancels.findByIdForUpdate(probe.cancelId()).orElseThrow();
+        requireConfirmable(row, false);
+        if (ledgerBalance != pgBalance && !Long.valueOf(pgBalance).equals(confirmedPgBalance)) {
+            throw new OrderException("CANCEL_BALANCE_CONFIRM_REQUIRED",
+                    "PG의 남은 금액(%d)이 장부 잔액(%d)과 다릅니다. 확인한 뒤 confirmedPgBalance 에 %d 를 넣어 다시 보내세요."
+                            .formatted(pgBalance, ledgerBalance, pgBalance));
+        }
+        releaseClaimOf(order, row);
+        row.notCanceled();
+        row.resolvedBy(admin, reason);
+        customerCancels.saveAndFlush(row);
+    }
+
+    /** 임대와 유예가 모두 지난 행만 사람이 확정하거나 마감한다. */
+    void requireConfirmable(CustomerCancel row, boolean allowNotCanceled) {
+        boolean open = row.getStatus().unresolved()
+                || (allowNotCanceled && row.getStatus() == CustomerCancelStatus.NOT_CANCELED);
+        if (!open) {
+            throw new OrderException("CUSTOMER_CANCEL_ALREADY_FINISHED", "이미 끝난 취소입니다: " + row.getStatus());
+        }
+        if (!AppClock.now().isAfter(graceEnd(row))) {
+            throw new OrderException("INVALID_STATE_TRANSITION", "임대와 유예가 모두 지난 뒤에 확정할 수 있습니다.");
+        }
+    }
+
+    private Instant graceEnd(CustomerCancel row) {
+        return row.getLeaseUntil().plus(missingGrace.compareTo(MIN_MISSING_GRACE) < 0 ? MIN_MISSING_GRACE : missingGrace);
+    }
+
+    private boolean applyToLedger(CustomerCancel row, String transactionKey, Instant canceledAt) {
+        long cancelId = row.getId();
+        return paymentService.applyLookedUpCancel(row.getPaymentId(), row.getCancelSeq(), Money.krw(row.getPlanCard()),
+                row.getCancelReason(), transactionKey, canceledAt, new CustomerCancelHook() {
+                    @Override
+                    public SendSlip beforeSend(Long paymentId, int cancelSeq) {
+                        throw new IllegalStateException("조회로 확정하는 취소는 PG 에 보내지 않습니다");
+                    }
+
+                    @Override
+                    public void applied(String key) {
+                        recordApplied(cancelId, key);
+                    }
+                });
+    }
+
+    /** 줄 취소의 진행 표식은 행에 적힌 시각과 같을 때만 푼다. */
+    void releaseClaimOf(Order order, CustomerCancel row) {
+        if (row.getClaimedAt() != null && row.getClaimedAt().equals(order.getLineCancelStartedAt())) {
+            order.releaseLineCancel();
+            orderRepository.saveAndFlush(order);
+        }
     }
 
     /**
@@ -267,6 +512,10 @@ class CancelTx {
         }
         if (row.getStatus() == CustomerCancelStatus.CLOSED_BY_OPERATOR) {
             throw closedByOperator();
+        }
+        // 카드 환불이 확정되지 않은 행으로 포인트, 월렛, 재고를 돌려주지 않는다
+        if (row.getStatus() != CustomerCancelStatus.SETTLING) {
+            throw new OrderException("CANCEL_OUTCOME_UNKNOWN", "카드 환불이 확정되지 않은 취소입니다: " + row.getStatus());
         }
         // 정산은 줄 취소 계산의 환불액만 계획과 견준다
         LineCancelCalculator.Outcome line = row.getOrderItemId() == null ? null
