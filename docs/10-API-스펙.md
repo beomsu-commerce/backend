@@ -257,7 +257,7 @@
 
 | 에러 | code |
 |---|---|
-| 400 | `CANCEL_AMOUNT_EXCEEDED`: 취소 가능 잔액 초과 |
+| 409 | `CANCEL_AMOUNT_EXCEEDED`: 취소 가능 잔액 초과 |
 | 409 | `INVALID_STATE_TRANSITION`: DONE/PARTIAL_CANCELED 외 상태에서 취소 시도 |
 | 409 | `CANCEL_IN_PROGRESS`: 같은 결제의 강제 취소가 진행 중 |
 | 409 | `PAYMENT_ALREADY_SETTLED`: 이미 전액 취소된 결제(PG에 보내는 동안 강제 취소가 끝난 경우 포함) |
