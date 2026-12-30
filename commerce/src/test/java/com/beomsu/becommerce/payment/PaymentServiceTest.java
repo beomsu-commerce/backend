@@ -436,7 +436,7 @@ class PaymentServiceTest {
         var pgResult = new com.beomsu.becommerce.payment.pg.PgCancelResult("tx-1", 3_000L);
         org.mockito.Mockito.when(cancelTx.resolveByOrderNo("ord", Money.krw(3_000))).thenReturn(target);
         org.mockito.Mockito.when(mockPg.cancel(org.mockito.ArgumentMatchers.any())).thenReturn(pgResult);
-        org.mockito.Mockito.when(cancelTx.apply("pk", 1, Money.krw(3_000), "취소", pgResult))
+        org.mockito.Mockito.when(cancelTx.apply("pk", 1, Money.krw(3_000), "취소", pgResult, CustomerCancelHook.NONE))
                 .thenThrow(new org.springframework.dao.CannotAcquireLockException("교착"))
                 .thenReturn(PaymentCancelTx.ApplyResult.APPLIED);
 
@@ -445,6 +445,6 @@ class PaymentServiceTest {
 
         org.mockito.Mockito.verify(mockPg, org.mockito.Mockito.times(1)).cancel(org.mockito.ArgumentMatchers.any());
         org.mockito.Mockito.verify(cancelTx, org.mockito.Mockito.times(2))
-                .apply("pk", 1, Money.krw(3_000), "취소", pgResult);
+                .apply("pk", 1, Money.krw(3_000), "취소", pgResult, CustomerCancelHook.NONE);
     }
 }

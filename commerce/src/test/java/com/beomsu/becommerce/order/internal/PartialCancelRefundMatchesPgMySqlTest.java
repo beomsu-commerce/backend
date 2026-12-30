@@ -193,7 +193,7 @@ class PartialCancelRefundMatchesPgMySqlTest extends StockReservationTestSupport 
     /** @return 고객에게 성공으로 답한 카드 환불액. 거절이면 0 */
     private long cancel(long amount) {
         try {
-            return cancelService.cancel(orderNo, amount, "부분 취소", userId).refundedCard();
+            return cancelService.cancel(orderNo, amount, "부분 취소", userId, UUID.randomUUID().toString()).refundedCard();
         } catch (RuntimeException e) {
             System.out.printf("취소 %d 거절: %s%n", amount, e.getMessage());
             return 0;

@@ -50,7 +50,8 @@ public class GlobalExceptionHandler {
                  "SETTLEMENT_NOT_FOUND", "SUBSCRIPTION_NOT_FOUND",
                  "MEMBER_NOT_FOUND", "DISPUTE_NOT_FOUND", "REVIEW_NOT_FOUND",
                  "SHORT_VIDEO_NOT_FOUND", "LIVE_BROADCAST_NOT_FOUND",
-                 "COUPON_NOT_FOUND", "COMPENSATION_NOT_FOUND", "STOCK_CHECK_NOT_FOUND" -> HttpStatus.NOT_FOUND; // 404
+                 "COUPON_NOT_FOUND", "COMPENSATION_NOT_FOUND", "STOCK_CHECK_NOT_FOUND",
+                 "CUSTOMER_CANCEL_NOT_FOUND" -> HttpStatus.NOT_FOUND; // 404
             case "ORDER_ALREADY_PAID", "PAYMENT_RESULT_PENDING",
                  "INVALID_STATE_TRANSITION", "CANCEL_AMOUNT_EXCEEDED", "OUT_OF_STOCK",
                  "INVALID_FRAUD_REVIEW_STATE", "SUBSCRIPTION_NOT_ACTIVE",
@@ -78,7 +79,11 @@ public class GlobalExceptionHandler {
                  // 결과를 모르는 앞 취소의 응답이 돌아왔다(ADR-096). 앞 취소를 마무리해야 풀린다
                  "PREVIOUS_CANCEL_UNRESOLVED",
                  // 재고 확인(ADR-097): 이미 끝난 결정이거나, 재고 행이 없어 올리지 못했다
-                 "STOCK_CHECK_ALREADY_DECIDED", "STOCK_CHECK_RESTORE_FAILED" -> HttpStatus.CONFLICT; // 409
+                 "STOCK_CHECK_ALREADY_DECIDED", "STOCK_CHECK_RESTORE_FAILED",
+                 // 고객 취소의 마감(ADR-098): 사람이 마감한 취소의 재요청, 이미 끝난 취소의 마감
+                 "CANCEL_CLOSED_BY_OPERATOR", "CUSTOMER_CANCEL_ALREADY_FINISHED" -> HttpStatus.CONFLICT; // 409
+            // 카드 환불은 확정됐고 주문 정산은 서버가 마친다(ADR-098). 새 취소를 보낼 일이 아니다
+            case "CANCEL_SETTLEMENT_PENDING" -> HttpStatus.ACCEPTED;                          // 202
             case "IDEMPOTENCY_KEY_REUSED" -> HttpStatus.UNPROCESSABLE_ENTITY;                // 422
             // 대기열 게이트: 요청 자체는 유효하나 지금은 받아줄 수 없다(줄 서면 됨) → 403(권한 문제)이
             // 아니라 429가 의미에 맞다. 클라이언트는 enter → status 폴링 후 재시도하면 된다.

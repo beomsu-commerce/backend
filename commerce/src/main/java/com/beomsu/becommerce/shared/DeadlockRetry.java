@@ -6,6 +6,7 @@ import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -27,14 +28,23 @@ public final class DeadlockRetry {
 
     /** @param onRetry 다시 하기 직전마다 부른다(지표용) */
     public static <T> T run(Supplier<T> work, Runnable onRetry) {
+        return run(work, e -> e instanceof CannotAcquireLockException, onRetry);
+    }
+
+    /**
+     * 다시 할 실패를 부르는 쪽이 고른다. 기본({@link #run(Supplier, Runnable)})은 교착만이다. 기본을 넓히면 트랜잭션이
+     * 여럿인 결제 확정까지 통째로 다시 돈다. 롤백이 확정된 실패만 고른다.
+     */
+    public static <T> T run(Supplier<T> work, Predicate<RuntimeException> retryable, Runnable onRetry) {
         for (int attempt = 1; ; attempt++) {
             try {
                 return work.get();
-            } catch (CannotAcquireLockException e) {
-                if (attempt >= MAX_ATTEMPTS || TransactionSynchronizationManager.isActualTransactionActive()) {
+            } catch (RuntimeException e) {
+                if (!retryable.test(e) || attempt >= MAX_ATTEMPTS
+                        || TransactionSynchronizationManager.isActualTransactionActive()) {
                     throw e;
                 }
-                log.info("교착으로 롤백된 작업을 다시 함 attempt={} : {}", attempt, e.getMessage());
+                log.info("잠금 실패나 충돌로 롤백된 작업을 다시 함 attempt={} : {}", attempt, e.getMessage());
                 onRetry.run();
                 sleepBriefly(attempt, e);
             }

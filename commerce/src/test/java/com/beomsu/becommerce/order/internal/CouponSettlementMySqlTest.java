@@ -119,7 +119,7 @@ class CouponSettlementMySqlTest extends StockReservationTestSupport {
     void lineCancelBeforeSettlementLowersSubsidy() {
         Placed p = paidOrder("PLATFORM3000", 37_000);
 
-        cancelService.cancelLine(p.orderNo(), itemId(p.orderNo(), p.b()), "변심", p.userId());
+        cancelService.cancelLine(p.orderNo(), itemId(p.orderNo(), p.b()), "변심", p.userId(), UUID.randomUUID().toString());
 
         await().atMost(15, TimeUnit.SECONDS).untilAsserted(() -> assertThat(item(p.orderNo()))
                 .containsEntry("amount", 27_750L)
@@ -134,7 +134,7 @@ class CouponSettlementMySqlTest extends StockReservationTestSupport {
         Placed p = paidOrder("PLATFORM3000", 37_000);
         assertThat(settledGross(p.orderNo(), LocalDate.of(2031, 1, 10))).isEqualTo(40_000L);
 
-        cancelService.cancelLine(p.orderNo(), itemId(p.orderNo(), p.b()), "변심", p.userId());
+        cancelService.cancelLine(p.orderNo(), itemId(p.orderNo(), p.b()), "변심", p.userId(), UUID.randomUUID().toString());
 
         await().atMost(15, TimeUnit.SECONDS).untilAsserted(() -> assertThat(jdbc.queryForList("""
                 SELECT kind, adjustment_amount FROM settlement_adjustments

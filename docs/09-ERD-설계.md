@@ -1072,6 +1072,43 @@ CREATE TABLE stock_checks (
 );
 ```
 
+### 12.11 정산할 고객 취소 (customer_cancels, V89, ADR-098)
+
+고객 취소 하나를 한 행으로 적는다. 카드 몫이 있으면 장부 반영과 같은 트랜잭션에서 `SETTLING`으로 넣고 주문 정산이 끝나면 `SETTLED`가 된다. 외래 키는 두지 않는다. 열의 뜻은 ADR-098 2절.
+
+```sql
+CREATE TABLE customer_cancels (
+    id                   BIGINT       NOT NULL AUTO_INCREMENT,
+    order_no             VARCHAR(64)  NOT NULL,
+    request_key          VARCHAR(64)  NOT NULL,
+    order_item_id        BIGINT       NULL,
+    cancel_amount        BIGINT       NULL,
+    plan_point           BIGINT       NOT NULL,
+    plan_wallet          BIGINT       NOT NULL,
+    plan_card            BIGINT       NOT NULL,
+    plan_fully           BOOLEAN      NOT NULL,
+    line_refund          BIGINT       NULL,
+    below_minimum_policy VARCHAR(10)  NULL,
+    status               ENUM('CLOSED_BY_OPERATOR','SETTLED','SETTLING') NOT NULL,
+    refunded_point       BIGINT       NULL,
+    refunded_wallet      BIGINT       NULL,
+    fully_canceled       BOOLEAN      NULL,
+    order_status         VARCHAR(30)  NULL,
+    retry_count          INT          NOT NULL,
+    next_retry_at        DATETIME(6)  NOT NULL,
+    last_error           VARCHAR(100) NULL,
+    closed_by            VARCHAR(100) NULL,
+    close_reason         VARCHAR(500) NULL,
+    closed_at            DATETIME(6)  NULL,
+    unrecovered_earn     BIGINT       NULL,
+    created_at           DATETIME(6)  NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT uk_customer_cancels_request UNIQUE (order_no, request_key),
+    INDEX idx_customer_cancels_due (status, next_retry_at),
+    INDEX idx_customer_cancels_age (status, created_at)
+);
+```
+
 ## 확장 여지로 남긴 것
 
 - FDS: `fds_rules`(무배포 룰 변경), `fds_evaluations`(판정 이력)

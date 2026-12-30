@@ -25,6 +25,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -268,10 +270,24 @@ public class PaymentService {
      * 결과 반영(tx) 3단계로 나눠, 느린 PG가 DB 커넥션을 붙잡지 않게 한다({@link PaymentCancelTx}).
      */
     public void cancelByOrderNo(String orderNo, Money cancelAmount, String reason) {
-        send(cancelTx.resolveByOrderNo(orderNo, cancelAmount), cancelAmount, reason);
+        send(cancelTx.resolveByOrderNo(orderNo, cancelAmount), cancelAmount, reason, CustomerCancelHook.NONE);
     }
 
-    private void send(PaymentCancelTx.CancelTarget target, Money cancelAmount, String reason) {
+    /** 고객 취소. PG에 보내기 전의 확인과 장부 반영 때 남길 일을 함께 넘긴다(ADR-098). */
+    public void cancelByOrderNo(String orderNo, Money cancelAmount, String reason, CustomerCancelHook hook) {
+        send(cancelTx.resolveByOrderNo(orderNo, cancelAmount, hook), cancelAmount, reason, hook);
+    }
+
+    /** 주문의 다음 고객 취소 순번. 취소 가능한 결제가 없으면 0. */
+    @Transactional(readOnly = true)
+    public int nextCustomerCancelSeq(String orderNo) {
+        return paymentRepository.findFirstByOrderNoAndStatusIn(orderNo, PaymentCancelTx.CANCELABLE)
+                .map(Payment::nextCustomerCancelSeq)
+                .orElse(0);
+    }
+
+    private void send(PaymentCancelTx.CancelTarget target, Money cancelAmount, String reason,
+                      CustomerCancelHook hook) {
         PgCancelResult result;
         try {
             result = pgClient.cancel(new PgCancelCommand(
@@ -282,9 +298,11 @@ public class PaymentService {
             throw CancelFailures.classify(e);
         }
         // 반영 단계는 거절을 값으로 돌려준다. 여기는 트랜잭션 밖이라 던져도 바깥 트랜잭션에 표시가 남지 않는다
-        // 교착으로 롤백되면 같은 PG 결과로 반영만 다시 한다. 순번으로 한 번만 반영된다(#597)
+        // 교착, 잠금 대기 초과, 버전 충돌로 롤백되면 같은 PG 결과로 반영만 다시 한다. 순번으로 한 번만 반영된다(#597).
+        // 놓치면 정산할 취소의 행도 남지 않는다(ADR-098)
         PaymentCancelTx.ApplyResult applied = DeadlockRetry.run(
-                () -> cancelTx.apply(target.paymentKey(), target.cancelSeq(), cancelAmount, reason, result),
+                () -> cancelTx.apply(target.paymentKey(), target.cancelSeq(), cancelAmount, reason, result, hook),
+                e -> e instanceof PessimisticLockingFailureException || e instanceof OptimisticLockingFailureException,
                 () -> meterRegistry.counter("cancel.deadlock.retry", "step", "ledger").increment());
         if (applied == PaymentCancelTx.ApplyResult.ALREADY_APPLIED) {
             throw new PaymentException("CANCEL_IN_PROGRESS", "같은 결제의 다른 취소가 먼저 끝났습니다. 주문을 다시 조회하세요.");

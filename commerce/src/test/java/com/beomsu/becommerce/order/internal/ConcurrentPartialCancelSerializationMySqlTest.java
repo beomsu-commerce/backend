@@ -115,7 +115,7 @@ class ConcurrentPartialCancelSerializationMySqlTest extends StockReservationTest
         Callable<Boolean> attempt = () -> {
             start.await();
             try {
-                cancelService.cancel(orderNo, amount, "동시부분취소", userId);
+                cancelService.cancel(orderNo, amount, "동시부분취소", userId, UUID.randomUUID().toString());
                 return true;
             } catch (RuntimeException e) {
                 return false;

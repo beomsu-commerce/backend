@@ -17,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.UUID;
 import java.util.List;
 import java.util.Optional;
 
@@ -45,7 +46,8 @@ class CancelServiceTest {
         CancelTx cancelTx = new CancelTx(orderRepository, paymentService, pointService,
                 walletService, stockDeductionService,
                 mock(org.springframework.context.ApplicationEventPublisher.class),
-                new OrderClosure(paymentService, pointService, walletService, mock(StockCheckRepository.class)));
+                new OrderClosure(paymentService, pointService, walletService, mock(StockCheckRepository.class)),
+                mock(CustomerCancelRepository.class));
         service = new CancelService(cancelTx, paymentService, new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
     }
 
@@ -67,11 +69,11 @@ class CancelServiceTest {
         when(pointService.refundableAmount(order.getOrderNo())).thenReturn(6_000L);
         when(paymentService.cardBalance(order.getOrderNo())).thenReturn(14_000L);
 
-        CancelResult result = service.cancel(order.getOrderNo(), 20_000, "고객변심", 1L);
+        CancelResult result = service.cancel(order.getOrderNo(), 20_000, "고객변심", 1L, UUID.randomUUID().toString());
 
         // 포인트 먼저(6,000) 환불하고, 나머지 14,000을 카드에서 취소한다.
         verify(pointService).refund(1L, 6_000, order.getOrderNo());
-        verify(paymentService).cancelByOrderNo(order.getOrderNo(), Money.krw(14_000), "고객변심");
+        verify(paymentService).cancelByOrderNo(eq(order.getOrderNo()), eq(Money.krw(14_000)), eq("고객변심"), any());
         verify(stockDeductionService).restore(100L, 2); // 전액취소 재고 복원
         assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELED);
         // 환불 전 직렬화용 버전 증가 flush(1) + 전액취소 상태 전이 flush(2) — 둘 다 명시 영속한다.
@@ -89,11 +91,11 @@ class CancelServiceTest {
         when(walletService.refundableAmount(order.getOrderNo())).thenReturn(6_000L);
         when(paymentService.cardBalance(order.getOrderNo())).thenReturn(14_000L);
 
-        CancelResult result = service.cancel(order.getOrderNo(), 20_000, "고객변심", 1L);
+        CancelResult result = service.cancel(order.getOrderNo(), 20_000, "고객변심", 1L, UUID.randomUUID().toString());
 
         // 카드 14,000 + 월렛 6,000 = 20,000 전액취소. 월렛 몫이 반드시 환불돼야 한다.
         verify(walletService).refund(1L, 6_000, order.getOrderNo());
-        verify(paymentService).cancelByOrderNo(order.getOrderNo(), Money.krw(14_000), "고객변심");
+        verify(paymentService).cancelByOrderNo(eq(order.getOrderNo()), eq(Money.krw(14_000)), eq("고객변심"), any());
         assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELED);
         assertThat(result.fullyCanceled()).isTrue();
         assertThat(result.refundedWallet()).isEqualTo(6_000);
@@ -108,10 +110,10 @@ class CancelServiceTest {
         when(walletService.refundableAmount(order.getOrderNo())).thenReturn(20_000L);
         when(paymentService.cardBalance(order.getOrderNo())).thenReturn(0L);
 
-        CancelResult result = service.cancel(order.getOrderNo(), 20_000, "고객변심", 1L);
+        CancelResult result = service.cancel(order.getOrderNo(), 20_000, "고객변심", 1L, UUID.randomUUID().toString());
 
         verify(walletService).refund(1L, 20_000, order.getOrderNo());
-        verify(paymentService, never()).cancelByOrderNo(anyString(), any(Money.class), anyString());
+        verify(paymentService, never()).cancelByOrderNo(anyString(), any(Money.class), anyString(), any());
         assertThat(result.fullyCanceled()).isTrue();
         assertThat(result.refundedWallet()).isEqualTo(20_000);
     }
@@ -123,10 +125,10 @@ class CancelServiceTest {
         when(pointService.refundableAmount(order.getOrderNo())).thenReturn(20_000L);
         when(paymentService.cardBalance(order.getOrderNo())).thenReturn(0L);
 
-        CancelResult result = service.cancel(order.getOrderNo(), 20_000, "고객변심", 1L);
+        CancelResult result = service.cancel(order.getOrderNo(), 20_000, "고객변심", 1L, UUID.randomUUID().toString());
 
         verify(pointService).refund(1L, 20_000, order.getOrderNo());
-        verify(paymentService, never()).cancelByOrderNo(anyString(), any(Money.class), anyString());
+        verify(paymentService, never()).cancelByOrderNo(anyString(), any(Money.class), anyString(), any());
         verify(stockDeductionService).restore(100L, 2);
         assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELED);
         verify(orderRepository, times(2)).saveAndFlush(order); // 버전 증가 flush + 전액취소 상태 전이 flush
@@ -141,10 +143,10 @@ class CancelServiceTest {
         when(pointService.refundableAmount(order.getOrderNo())).thenReturn(6_000L);
         when(paymentService.cardBalance(order.getOrderNo())).thenReturn(14_000L);
 
-        CancelResult result = service.cancel(order.getOrderNo(), 5_000, "일부변심", 1L);
+        CancelResult result = service.cancel(order.getOrderNo(), 5_000, "일부변심", 1L, UUID.randomUUID().toString());
 
         verify(pointService).refund(1L, 5_000, order.getOrderNo());     // 포인트 잔액 내라 전액 포인트로
-        verify(paymentService, never()).cancelByOrderNo(anyString(), any(Money.class), anyString());
+        verify(paymentService, never()).cancelByOrderNo(anyString(), any(Money.class), anyString(), any());
         verify(stockDeductionService, never()).restore(anyLong(), anyInt()); // 부분취소 재고 복원 안 함
         // 부분취소는 상태 전이는 없지만, 동시 부분취소를 Order @Version 으로 직렬화하려고 버전을 올려
         // saveAndFlush 한다(이중 환불 방지) — save 는 쓰지 않는다.
@@ -162,13 +164,13 @@ class CancelServiceTest {
         Order order = paidOrderOf(100L, 2); // 주인은 userId 1
 
         // userId 2가 주인이 1인 주문을 취소 시도
-        assertThatThrownBy(() -> service.cancel(order.getOrderNo(), 20_000, "고객변심", 2L))
+        assertThatThrownBy(() -> service.cancel(order.getOrderNo(), 20_000, "고객변심", 2L, UUID.randomUUID().toString()))
                 .isInstanceOf(OrderException.class)
                 .satisfies(e -> assertThat(((OrderException) e).code()).isEqualTo("ORDER_FORBIDDEN"));
 
         assertThat(order.getStatus()).isEqualTo(OrderStatus.PAID); // 상태 전이 없음
         verify(pointService, never()).refund(anyLong(), anyLong(), anyString());
-        verify(paymentService, never()).cancelByOrderNo(anyString(), any(Money.class), anyString());
+        verify(paymentService, never()).cancelByOrderNo(anyString(), any(Money.class), anyString(), any());
         verify(stockDeductionService, never()).restore(anyLong(), anyInt());
         // 소유권 검증 이전이라 잔액 조회조차 하지 않는다.
         verify(pointService, never()).refundableAmount(anyString());
@@ -183,12 +185,12 @@ class CancelServiceTest {
         when(orderRepository.findByOrderNo(order.getOrderNo())).thenReturn(Optional.of(order));
         when(orderRepository.findByOrderNoForUpdate(order.getOrderNo())).thenReturn(Optional.of(order));
 
-        assertThatThrownBy(() -> service.cancel(order.getOrderNo(), 20_000, "고객변심", 1L))
+        assertThatThrownBy(() -> service.cancel(order.getOrderNo(), 20_000, "고객변심", 1L, UUID.randomUUID().toString()))
                 .isInstanceOf(OrderException.class)
                 .satisfies(e -> assertThat(((OrderException) e).code()).isEqualTo("INVALID_STATE_TRANSITION"));
 
         verify(pointService, never()).refund(anyLong(), anyLong(), anyString());
-        verify(paymentService, never()).cancelByOrderNo(anyString(), any(Money.class), anyString());
+        verify(paymentService, never()).cancelByOrderNo(anyString(), any(Money.class), anyString(), any());
     }
 
     @Test
@@ -198,19 +200,19 @@ class CancelServiceTest {
         when(pointService.refundableAmount(order.getOrderNo())).thenReturn(6_000L);
         when(paymentService.cardBalance(order.getOrderNo())).thenReturn(14_000L); // 잔여 20,000
 
-        assertThatThrownBy(() -> service.cancel(order.getOrderNo(), 25_000, "고객변심", 1L))
+        assertThatThrownBy(() -> service.cancel(order.getOrderNo(), 25_000, "고객변심", 1L, UUID.randomUUID().toString()))
                 .isInstanceOf(OrderException.class)
                 .satisfies(e -> assertThat(((OrderException) e).code()).isEqualTo("CANCEL_AMOUNT_EXCEEDED"));
 
         verify(pointService, never()).refund(anyLong(), anyLong(), anyString());
-        verify(paymentService, never()).cancelByOrderNo(anyString(), any(Money.class), anyString());
+        verify(paymentService, never()).cancelByOrderNo(anyString(), any(Money.class), anyString(), any());
         assertThat(order.getStatus()).isEqualTo(OrderStatus.PAID);
     }
 
     @Test
     @DisplayName("취소 금액이 0 이하면 INVALID_REQUEST — 주문 로드 전에 차단")
     void rejectsNonPositiveAmount() {
-        assertThatThrownBy(() -> service.cancel("any", 0, "고객변심", 1L))
+        assertThatThrownBy(() -> service.cancel("any", 0, "고객변심", 1L, UUID.randomUUID().toString()))
                 .isInstanceOf(OrderException.class)
                 .satisfies(e -> assertThat(((OrderException) e).code()).isEqualTo("INVALID_REQUEST"));
 
@@ -226,10 +228,10 @@ class CancelServiceTest {
                 .thenThrow(new org.springframework.dao.CannotAcquireLockException("교착"))
                 .thenReturn(order);
 
-        CancelResult result = service.cancel(order.getOrderNo(), 5_000, "취소", 1L);
+        CancelResult result = service.cancel(order.getOrderNo(), 5_000, "취소", 1L, UUID.randomUUID().toString());
 
         assertThat(result.refundedCard()).isEqualTo(5_000);
-        verify(paymentService, times(1)).cancelByOrderNo(order.getOrderNo(), Money.krw(5_000), "취소");
+        verify(paymentService, times(1)).cancelByOrderNo(eq(order.getOrderNo()), eq(Money.krw(5_000)), eq("취소"), any());
     }
 
     @Test
@@ -242,11 +244,11 @@ class CancelServiceTest {
                 .thenThrow(new org.springframework.dao.CannotAcquireLockException("교착"))
                 .thenReturn(order);
 
-        CancelResult result = service.cancel(order.getOrderNo(), 8_000, "취소", 1L);
+        CancelResult result = service.cancel(order.getOrderNo(), 8_000, "취소", 1L, UUID.randomUUID().toString());
 
         assertThat(result.refundedPoint()).isZero();
         assertThat(result.refundedCard()).isEqualTo(2_000);
-        verify(paymentService, times(1)).cancelByOrderNo(order.getOrderNo(), Money.krw(2_000), "취소");
+        verify(paymentService, times(1)).cancelByOrderNo(eq(order.getOrderNo()), eq(Money.krw(2_000)), eq("취소"), any());
         verify(pointService, org.mockito.Mockito.never()).refund(1L, 6_000, order.getOrderNo());
     }
 
@@ -257,7 +259,7 @@ class CancelServiceTest {
         when(walletService.refundableAmount(order.getOrderNo())).thenReturn(5_000L, 0L);
 
         org.assertj.core.api.Assertions.assertThatThrownBy(
-                        () -> service.cancel(order.getOrderNo(), 5_000, "취소", 1L))
+                        () -> service.cancel(order.getOrderNo(), 5_000, "취소", 1L, UUID.randomUUID().toString()))
                 .satisfies(e -> assertThat(((OrderException) e).code()).isEqualTo("CANCEL_STATE_MISMATCH"));
 
         verify(walletService, org.mockito.Mockito.never()).refund(1L, 5_000, order.getOrderNo());
@@ -270,7 +272,7 @@ class CancelServiceTest {
         when(walletService.refundableAmount(order.getOrderNo())).thenReturn(5_000L, 1_000L);
         when(paymentService.cardBalance(order.getOrderNo())).thenReturn(15_000L);
 
-        CancelResult result = service.cancel(order.getOrderNo(), 8_000, "취소", 1L);
+        CancelResult result = service.cancel(order.getOrderNo(), 8_000, "취소", 1L, UUID.randomUUID().toString());
 
         assertThat(result.refundedWallet()).isEqualTo(1_000);
         assertThat(result.refundedCard()).isEqualTo(3_000);

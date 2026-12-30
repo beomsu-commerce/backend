@@ -27,7 +27,12 @@ class CancelErrorStatusTest {
             "DUPLICATE_REQUEST, 409",
             "MAKER_CHECKER_VIOLATION, 403",
             "FORCE_CANCEL_NOT_FOUND, 404",
-            "INVALID_RESOLUTION, 400"
+            "INVALID_RESOLUTION, 400",
+            "CANCEL_SETTLEMENT_PENDING, 202",
+            "CANCEL_CLOSED_BY_OPERATOR, 409",
+            "CUSTOMER_CANCEL_ALREADY_FINISHED, 409",
+            "CUSTOMER_CANCEL_NOT_FOUND, 404",
+            "INVALID_REQUEST, 400"
     })
     @DisplayName("코드별 상태")
     void statusOf(String code, int status) {

@@ -86,7 +86,7 @@ class CouponLineCancelMySqlTest extends StockReservationTestSupport {
         int stockA = stock(p.a());
         int stockB = stock(p.b());
 
-        cancelService.cancelLine(p.orderNo(), itemId(p.orderNo(), p.b()), "변심", p.userId());
+        cancelService.cancelLine(p.orderNo(), itemId(p.orderNo(), p.b()), "변심", p.userId(), UUID.randomUUID().toString());
 
         assertThat(paymentService.cardBalance(p.orderNo())).isEqualTo(37_000 - 9_250);
         assertThat(stock(p.b())).isEqualTo(stockB + 1);
@@ -94,7 +94,7 @@ class CouponLineCancelMySqlTest extends StockReservationTestSupport {
         assertThat(orderStatus(p.orderNo())).isEqualTo("PAID");
 
         // 남은 상품 합 20,000 < 문턱 30,000. 기본 정책(keep)은 할인을 회수하지 않는다
-        cancelService.cancelLine(p.orderNo(), itemId(p.orderNo(), p.c()), "변심", p.userId());
+        cancelService.cancelLine(p.orderNo(), itemId(p.orderNo(), p.c()), "변심", p.userId(), UUID.randomUUID().toString());
 
         assertThat(paymentService.cardBalance(p.orderNo())).isEqualTo(18_500);
         assertThat(jdbc.queryForObject("SELECT coupon_voided FROM orders WHERE order_no = ?",
@@ -108,9 +108,9 @@ class CouponLineCancelMySqlTest extends StockReservationTestSupport {
     void cancelingSameLineTwiceIsRejected() {
         Placed p = paidCouponOrder();
         long b = itemId(p.orderNo(), p.b());
-        cancelService.cancelLine(p.orderNo(), b, "변심", p.userId());
+        cancelService.cancelLine(p.orderNo(), b, "변심", p.userId(), UUID.randomUUID().toString());
 
-        assertThatThrownBy(() -> cancelService.cancelLine(p.orderNo(), b, "변심", p.userId()))
+        assertThatThrownBy(() -> cancelService.cancelLine(p.orderNo(), b, "변심", p.userId(), UUID.randomUUID().toString()))
                 .isInstanceOf(OrderException.class)
                 .satisfies(e -> assertThat(((OrderException) e).code()).isEqualTo("LINE_ALREADY_CANCELED"));
         assertThat(paymentService.cardBalance(p.orderNo())).isEqualTo(37_000 - 9_250);
@@ -131,7 +131,7 @@ class CouponLineCancelMySqlTest extends StockReservationTestSupport {
                     results.add(pool.submit(() -> {
                         start.await();
                         try {
-                            cancelService.cancelLine(p.orderNo(), item, "변심", p.userId());
+                            cancelService.cancelLine(p.orderNo(), item, "변심", p.userId(), UUID.randomUUID().toString());
                             return true;
                         } catch (OrderException | org.springframework.orm.ObjectOptimisticLockingFailureException e) {
                             return false;   // 진행 중 거절 또는 표식을 동시에 세우다 진 쪽. 둘 다 카드 취소 전
@@ -163,9 +163,9 @@ class CouponLineCancelMySqlTest extends StockReservationTestSupport {
     void cancelingEveryLineRefundsEverything() {
         Placed p = paidCouponOrder();
 
-        cancelService.cancelLine(p.orderNo(), itemId(p.orderNo(), p.b()), "변심", p.userId());
-        cancelService.cancelLine(p.orderNo(), itemId(p.orderNo(), p.c()), "변심", p.userId());
-        CancelResult last = cancelService.cancelLine(p.orderNo(), itemId(p.orderNo(), p.a()), "변심", p.userId());
+        cancelService.cancelLine(p.orderNo(), itemId(p.orderNo(), p.b()), "변심", p.userId(), UUID.randomUUID().toString());
+        cancelService.cancelLine(p.orderNo(), itemId(p.orderNo(), p.c()), "변심", p.userId(), UUID.randomUUID().toString());
+        CancelResult last = cancelService.cancelLine(p.orderNo(), itemId(p.orderNo(), p.a()), "변심", p.userId(), UUID.randomUUID().toString());
 
         assertThat(last.fullyCanceled()).isTrue();
         assertThat(paymentService.cardBalance(p.orderNo())).isZero();

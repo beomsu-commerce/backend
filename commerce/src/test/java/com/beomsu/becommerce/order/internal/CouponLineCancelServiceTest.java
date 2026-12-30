@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.UUID;
 import java.util.List;
 import java.util.Optional;
 
@@ -20,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -52,7 +54,8 @@ class CouponLineCancelServiceTest {
         events = mock(ApplicationEventPublisher.class);
         cancelTx = new CancelTx(orderRepository, paymentService, pointService, walletService,
                 stockDeductionService, events,
-                new OrderClosure(paymentService, pointService, walletService, mock(StockCheckRepository.class)));
+                new OrderClosure(paymentService, pointService, walletService, mock(StockCheckRepository.class)),
+                mock(CustomerCancelRepository.class));
     }
 
     private CancelResult settle(Order order, CancelTx.Plan plan) {
@@ -104,9 +107,9 @@ class CouponLineCancelServiceTest {
         Order order = paidCouponOrder();
         cardBalance(order, 37_000);
 
-        CancelResult result = service("keep").cancelLine(order.getOrderNo(), 2L, "고객변심", 1L);
+        CancelResult result = service("keep").cancelLine(order.getOrderNo(), 2L, "고객변심", 1L, UUID.randomUUID().toString());
 
-        verify(paymentService).cancelByOrderNo(order.getOrderNo(), Money.krw(9_250), "고객변심");
+        verify(paymentService).cancelByOrderNo(eq(order.getOrderNo()), eq(Money.krw(9_250)), eq("고객변심"), any());
         verify(stockDeductionService).restore(200L, 1);
         verify(stockDeductionService, never()).restore(100L, 2);
         verify(events).publishEvent(new OrderCouponSubsidyChangedEvent(order.getOrderNo(), 7L, 1, 1_350L));
@@ -120,12 +123,12 @@ class CouponLineCancelServiceTest {
     void clawbackPolicyVoidsTheCoupon() {
         Order order = paidCouponOrder();
         cardBalance(order, 37_000);
-        service("clawback").cancelLine(order.getOrderNo(), 2L, "변심", 1L);   // 남은 30,000 = 문턱, 유지
+        service("clawback").cancelLine(order.getOrderNo(), 2L, "변심", 1L, UUID.randomUUID().toString());   // 남은 30,000 = 문턱, 유지
         cardBalance(order, 37_000 - 9_250);
 
-        service("clawback").cancelLine(order.getOrderNo(), 3L, "변심", 1L);   // 남은 20,000 < 30,000
+        service("clawback").cancelLine(order.getOrderNo(), 3L, "변심", 1L, UUID.randomUUID().toString());   // 남은 20,000 < 30,000
 
-        verify(paymentService).cancelByOrderNo(order.getOrderNo(), Money.krw(9_250 - 1_500), "변심");
+        verify(paymentService).cancelByOrderNo(eq(order.getOrderNo()), eq(Money.krw(9_250 - 1_500)), eq("변심"), any());
         verify(events).publishEvent(new OrderCouponSubsidyChangedEvent(order.getOrderNo(), 7L, 2, 0L));
         assertThat(order.isCouponVoided()).isTrue();
         assertThat(order.remainingPaid()).isEqualTo(20_000);   // 남은 A 는 정가로 산 것이 된다
@@ -137,10 +140,10 @@ class CouponLineCancelServiceTest {
         Order order = paidCouponOrder();
         cardBalance(order, 37_000);
 
-        assertThatThrownBy(() -> service("keep").cancel(order.getOrderNo(), 5_000, "변심", 1L))
+        assertThatThrownBy(() -> service("keep").cancel(order.getOrderNo(), 5_000, "변심", 1L, UUID.randomUUID().toString()))
                 .isInstanceOf(OrderException.class)
                 .satisfies(e -> assertThat(((OrderException) e).code()).isEqualTo("LINE_CANCEL_ONLY"));
-        verify(paymentService, never()).cancelByOrderNo(anyString(), any(), anyString());
+        verify(paymentService, never()).cancelByOrderNo(anyString(), any(), anyString(), any());
     }
 
     @Test
@@ -149,7 +152,7 @@ class CouponLineCancelServiceTest {
         Order order = paidCouponOrder();
         cardBalance(order, 37_000);
 
-        CancelResult result = service("keep").cancel(order.getOrderNo(), 37_000, "변심", 1L);
+        CancelResult result = service("keep").cancel(order.getOrderNo(), 37_000, "변심", 1L, UUID.randomUUID().toString());
 
         assertThat(result.fullyCanceled()).isTrue();
         assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELED);
@@ -161,10 +164,10 @@ class CouponLineCancelServiceTest {
         Order order = paidCouponOrder();
         cardBalance(order, 30_000);   // 37,000 이어야 한다
 
-        assertThatThrownBy(() -> service("keep").cancelLine(order.getOrderNo(), 2L, "변심", 1L))
+        assertThatThrownBy(() -> service("keep").cancelLine(order.getOrderNo(), 2L, "변심", 1L, UUID.randomUUID().toString()))
                 .isInstanceOf(OrderException.class)
                 .satisfies(e -> assertThat(((OrderException) e).code()).isEqualTo("CANCEL_STATE_MISMATCH"));
-        verify(paymentService, never()).cancelByOrderNo(anyString(), any(), anyString());
+        verify(paymentService, never()).cancelByOrderNo(anyString(), any(), anyString(), any());
     }
 
     @Test
@@ -172,12 +175,12 @@ class CouponLineCancelServiceTest {
     void lastLineCancelClosesOrderWithoutDoubleRestock() {
         Order order = paidCouponOrder();
         cardBalance(order, 37_000);
-        service("keep").cancelLine(order.getOrderNo(), 2L, "변심", 1L);
+        service("keep").cancelLine(order.getOrderNo(), 2L, "변심", 1L, UUID.randomUUID().toString());
         cardBalance(order, 37_000 - 9_250);
-        service("keep").cancelLine(order.getOrderNo(), 3L, "변심", 1L);
+        service("keep").cancelLine(order.getOrderNo(), 3L, "변심", 1L, UUID.randomUUID().toString());
         cardBalance(order, 37_000 - 9_250 - 9_250);
 
-        CancelResult result = service("keep").cancelLine(order.getOrderNo(), 1L, "변심", 1L);
+        CancelResult result = service("keep").cancelLine(order.getOrderNo(), 1L, "변심", 1L, UUID.randomUUID().toString());
 
         assertThat(result.fullyCanceled()).isTrue();
         assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELED);
