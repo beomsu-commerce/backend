@@ -2,6 +2,9 @@ package com.beomsu.becommerce.order.internal;
 
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+
+import jakarta.persistence.LockModeType;
 
 import java.time.Instant;
 import java.util.List;
@@ -12,6 +15,11 @@ import java.util.Optional;
 public interface OrderRepository extends JpaRepository<Order, Long> {
 
     Optional<Order> findByOrderNo(String orderNo);
+
+    /** 취소의 정산과 강제 취소 반영이 첫 읽기로 쓴다(ADR-097). 이 잠금을 쥔 뒤에는 결제를 잠그지 않는다. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select o from Order o where o.orderNo = :orderNo")
+    Optional<Order> findByOrderNoForUpdate(@org.springframework.data.repository.query.Param("orderNo") String orderNo);
 
     /**
      * 사용자가 산 상품(결제 완료 주문의 항목), 최근 것부터(#254). 주문 id 역순 → 항목 id 역순이다.

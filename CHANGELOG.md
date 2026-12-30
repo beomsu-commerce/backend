@@ -7,13 +7,27 @@
 > 이 파일은 2026-09-20에 만들었다. 그 이전 릴리스는 GitHub Releases에만 있고 여기로 옮기지 않았다
 > (커밋 로그와 ADR이 그 시기의 기록이다). 여기서부터는 릴리스마다 아래에 한 절씩 더한다.
 
+## Unreleased — 전액 강제 취소가 주문을 닫는다 (#594)
+
+### 변경
+
+- 카드, 포인트, 월렛 잔액이 모두 0이 되면 주문을 `CANCELED`로 바꾸고 적립을 회수한다. 포인트나 월렛이 남으면 `PAID`로 두고, 고객이 남은 몫을 취소하면 닫힌다
+- 강제 취소는 재고를 되돌리지 않는다. 닫힌 주문은 `/api/v1/admin/stock-checks` 목록에 남고 운영자가 `RESTORED`(재고 수량을 올림)나 `NOT_RETURNED`(기록만)로 끝낸다
+- 정합성 검사 `STOCK_CHECK_OVERDUE`와 `StockCheckOverdue` 경보(warning) 추가
+- DB 마이그레이션 V88: `point_histories.source_key`, `stock_checks`
+- 이미 `PAID`로 남은 주문은 고치지 않는다. [확인 절차](docs/43-강제취소-주문-확인-절차.md)
+
+### 왜
+
+[ADR-097](docs/adr/ADR-097-order-after-force-cancel.md)
+
 ## Unreleased — 취소가 교착 때 통째로 다시 실행되지 않는다 (#597의 일부)
 
 ### 변경
 
 - 금액 취소와 줄 취소가 DB 교착을 만나면 롤백된 단계(장부 반영 또는 정산)만 다시 한다. 전에는 취소 전체를 다시 돌려 한 번 요청한 부분 취소가 두 번 환불될 수 있었다
-- `IdempotencyService.execute`는 작업을 한 번만 실행한다. 교착 때 처음부터 다시 돌려도 되는 주문 생성과 결제 승인만 `executeRetryingDeadlock`을 쓴다
-- 정산은 환불하기 전에 남은 포인트와 월렛을 다시 확인한다. 같은 잔액으로 계획한 다른 취소가 먼저 끝났으면 409 `CANCEL_STATE_MISMATCH`
+- `IdempotencyService.execute`는 작업을 한 번만 실행한다. 교착 때 처음부터 다시 돌려도 되는 방송 특가 주문과 결제 승인만 `executeRetryingDeadlock`을 쓴다
+- 정산은 환불하기 전에 남은 포인트와 월렛을 다시 확인한다. 같은 잔액으로 계획한 다른 취소가 먼저 끝났으면 409 `CANCEL_STATE_MISMATCH`. 카드가 이미 환불된 금액 취소는 멈추지 않고 남은 만큼만 돌려주고 마친다
 - 지표 `cancel.deadlock.retry`(`step`: `ledger`, `settle`)를 더하고 `DeadlockRetrySpike` 경보가 함께 본다
 
 ### 남은 것

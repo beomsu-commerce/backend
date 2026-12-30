@@ -32,16 +32,18 @@ class CancelTx {
     private final WalletService walletService;
     private final StockDeductionService stockDeductionService;
     private final ApplicationEventPublisher events;
+    private final OrderClosure closure;
 
     CancelTx(OrderRepository orderRepository, PaymentService paymentService, PointService pointService,
              WalletService walletService, StockDeductionService stockDeductionService,
-             ApplicationEventPublisher events) {
+             ApplicationEventPublisher events, OrderClosure closure) {
         this.orderRepository = orderRepository;
         this.paymentService = paymentService;
         this.pointService = pointService;
         this.walletService = walletService;
         this.stockDeductionService = stockDeductionService;
         this.events = events;
+        this.closure = closure;
     }
 
     /**
@@ -138,28 +140,37 @@ class CancelTx {
     /**
      * Phase 3 — 정산(짧은 tx). 카드 취소가 끝난 뒤 내부 자원을 되돌린다. 포인트·월렛 환불은 멱등이 아니다.
      * 커밋된 정산을 다시 부르지 않는다. 교착으로 롤백된 정산은 같은 계획으로 다시 불러도 된다.
+     *
+     * <p>첫 읽기로 주문을 잠근다(ADR-097). 카드 환불이 끝난 뒤라 버전 충돌로 지면 되살릴 길이 없다. 기다린 뒤에는
+     * 앞 정산이 커밋한 값을 읽으므로, 겹친 취소의 이중 환불은 아래 잔액 확인이 막는다.
      */
     @Transactional
     public CancelResult settle(String orderNo, Plan plan) {
-        Order order = orderRepository.findByOrderNo(orderNo)
+        Order order = orderRepository.findByOrderNoForUpdate(orderNo)
                 .orElseThrow(() -> OrderException.orderNotFound(orderNo));
         RefundAllocation alloc = plan.alloc();
 
-        // 환불·상태 변경보다 <b>먼저</b> Order 버전을 올려 직렬화한다 — 모든 취소 유형에 건다. 부분취소는
-        // 상태를 바꾸지 않아 저장이 없고, 전액취소도 지금까지는 상태 전이 저장이 환불 <b>뒤</b>여서, 같은
-        // 주문의 동시 취소가 겹치면 환불(비멱등)이 먼저 나간 뒤에야 충돌이 드러났다. 앞에서 flush 하면
-        // 낙관 충돌이 환불 실행 전에 서고, 늦게 커밋하는 쪽은 환불째 롤백된다. 전액취소의 아래 상태 전이
-        // 저장은 그대로 두어 flush 가 두 번이어도 무방하다.
+        // 정산마다 Order 버전을 올린다. 잠그지 않고 주문을 고치는 다른 경로가 옛 상태로 덮어쓰지 못한다.
         order.markCancelAttempted();
         orderRepository.saveAndFlush(order);
 
-        // 계획한 뒤 다른 취소의 정산이 이미 끝났으면 버전 충돌 없이 여기까지 온다. 그 취소가 같은 포인트나 월렛을
+        // 계획한 뒤 다른 취소의 정산이 먼저 끝났을 수 있다. 그 취소가 같은 포인트나 월렛을
         // 돌려줬으면 옛 계획대로 또 돌려주지 않는다. 환불 메서드에는 상한이 없다(#597).
-        if (pointService.refundableAmount(orderNo) < alloc.fromPoint()
-                || walletService.refundableAmount(orderNo) < alloc.fromWallet()) {
-            throw new OrderException("CANCEL_STATE_MISMATCH", alloc.fromCard() > 0
-                    ? "같은 주문의 다른 취소와 겹쳐 취소를 마무리하지 못했습니다. 고객센터에 문의해 주세요."
-                    : "같은 주문의 다른 취소가 먼저 끝났습니다. 주문을 다시 조회해 주세요.");
+        long pointLeft = pointService.refundableAmount(orderNo);
+        long walletLeft = walletService.refundableAmount(orderNo);
+        if (pointLeft < alloc.fromPoint() || walletLeft < alloc.fromWallet()) {
+            if (alloc.fromCard() == 0) {
+                throw new OrderException("CANCEL_STATE_MISMATCH",
+                        "같은 주문의 다른 취소가 먼저 끝났습니다. 주문을 다시 조회해 주세요.");
+            }
+            // 줄 취소는 줄마다 환불액이 정해져 있다. 마지막 줄이면 남은 돈이 모두 돌아가는 것이라 줄여서 마칠 수 있다
+            if (plan.orderItemId() != null && !plan.fully()) {
+                throw new OrderException("CANCEL_STATE_MISMATCH",
+                        "같은 주문의 다른 취소와 겹쳐 취소를 마무리하지 못했습니다. 고객센터에 문의해 주세요.");
+            }
+            // 카드는 이미 환불됐다. 여기서 멈추면 돈이 다 돌아간 주문이 PAID 로 남아 풀 길이 없다. 남은 만큼만 돌려주고 마친다
+            alloc = new RefundAllocation(Math.min(pointLeft, alloc.fromPoint()),
+                    Math.min(walletLeft, alloc.fromWallet()), alloc.fromCard());
         }
 
         // 줄 취소를 환불보다 먼저 반영한다. 이미 취소된 줄이면 여기서 멈춰 환불(비멱등)이 두 번 나가지 않는다.
@@ -192,11 +203,17 @@ class CancelTx {
         long refundedMoney = alloc.fromWallet() + alloc.fromCard();
         pointService.reverseEarn(plan.userId(), refundedMoney * CheckoutTx.EARN_RATE_PERCENT / 100, orderNo);
 
-        if (canceledLine != null) {
+        // 다른 취소가 주문을 닫으면서 이 줄의 재고까지 되돌렸으면 또 올리지 않는다
+        if (canceledLine != null && !closure.alreadyRestocked(order)) {
             // 줄 단위라 그 줄의 수량만큼 재고를 되돌릴 수 있다(금액 단위 부분취소는 못 하던 일).
             stockDeductionService.restore(canceledLine.getProductId(), canceledLine.getQuantity());
         }
 
+        boolean forceCanceled = paymentService.hasForceCancel(orderNo);
+        if (!fully && canceledLine == null && !forceCanceled) {
+            // 같은 잔액으로 계획한 부분 취소 둘이 합쳐 남은 돈을 모두 돌려줬을 수 있다. 계획이 아니라 지금 잔액으로 본다
+            fully = closure.nothingLeft(orderNo);
+        }
         boolean closes = fully && order.getStatus() == OrderStatus.PAID;
         if (closes) {
             // 전액 취소: 차감했던 재고를 복원하고 주문을 CANCELED로 전이한다. 앞서 줄 단위로 취소해 이미
@@ -210,7 +227,17 @@ class CancelTx {
         }
         // 금액 단위 부분취소는 수량 단위 재고에 매핑되지 않아 복원하지 않는다. 주문은 PAID 유지.
 
-        if (closes || canceledLine != null) {
+        // 강제 취소가 낀 주문은 지금 잔액으로 한 번 더 판정한다(ADR-097). 고객 취소만 있으면 위 판정 그대로다
+        boolean closedByBalance = false;
+        if (forceCanceled) {
+            if (closes) {
+                closure.reverseRemainingEarn(order);
+            } else {
+                closedByBalance = closure.closeWithoutRestock(order);
+            }
+        }
+
+        if (closes || closedByBalance || canceledLine != null) {
             // 상태 전이와 줄 취소를 saveAndFlush 한 번으로 명시 영속한다. 이 경로는 조회와 변경 사이에 트랜잭션
             // 경계가 있어 엔티티가 detached일 수 있고, 그러면 dirty check가 아예 동작하지 않는다
             // (ReadOnlyFlushSemanticsTest ④). 같은 엔티티를 두 번 저장하면 마지막 줄 취소에서 낙관 충돌이 났다(#509).

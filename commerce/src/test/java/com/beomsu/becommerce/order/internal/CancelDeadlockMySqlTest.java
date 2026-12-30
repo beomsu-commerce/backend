@@ -1,6 +1,7 @@
 package com.beomsu.becommerce.order.internal;
 
 import com.beomsu.becommerce.order.idempotency.IdempotencyService;
+import com.beomsu.becommerce.payment.PaymentService;
 import com.beomsu.becommerce.payment.pg.LedgerPgStub;
 import com.beomsu.becommerce.payment.pg.ResilientPgClient;
 import com.beomsu.becommerce.point.PointService;
@@ -18,8 +19,13 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -28,6 +34,7 @@ import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -58,6 +65,9 @@ class CancelDeadlockMySqlTest extends StockReservationTestSupport {
 
     @Autowired
     CancelService cancelService;
+
+    @Autowired
+    PaymentService paymentService;
 
     @Autowired
     CancelTx cancelTx;
@@ -121,7 +131,8 @@ class CancelDeadlockMySqlTest extends StockReservationTestSupport {
     @DisplayName("줄 취소의 정산이 교착 뒤 다시 돌아도 한 번만 환불되고 줄과 재고가 마무리된다")
     void lineCancel() {
         paid();
-        long itemId = orderRepository.findByOrderNo(orderNo).orElseThrow().getItems().getFirst().getId();
+        long itemId = jdbc.queryForObject("select i.id from order_items i join orders o on o.id = i.order_id "
+                + "where o.order_no = ?", Long.class, orderNo);
         deadlockOnReverseEarn(1);
 
         once(() -> cancelService.cancelLine(orderNo, itemId, "취소", userId), CancelResult.class);
@@ -162,6 +173,56 @@ class CancelDeadlockMySqlTest extends StockReservationTestSupport {
                 Long.class, orderNo)).as("포인트 환불 이력").containsExactly(2_000L);
         assertThat(jdbc.queryForList("select amount from wallet_transactions where order_no = ? and type = 'REFUND'",
                 Long.class, orderNo)).as("월렛 환불 이력").containsExactly(1_000L);
+    }
+
+    @Test
+    @DisplayName("전액 취소가 카드를 환불하는 사이 포인트만 돌려주는 취소가 끝나도 주문이 닫히고 포인트는 한 번만 돌아온다")
+    void pointCancelFinishesWhileFullCancelIsInPg() {
+        pointService.earn(userId, 10_000, "seed-" + orderNo);
+        checkoutService.confirm(orderNo, paymentKey, Money.krw(8_000), 2_000, 0, userId);
+        CancelTx.Plan full = cancelTx.plan(orderNo, 10_000, userId);
+        cancelService.cancel(orderNo, 2_000, "포인트만", userId);
+        paymentService.cancelByOrderNo(orderNo, Money.krw(8_000), "전액");
+
+        CancelResult result = cancelTx.settle(orderNo, full);
+
+        assertThat(result.refundedPoint()).as("이번에 돌려준 포인트").isZero();
+        assertThat(jdbc.queryForList("select amount from point_histories where order_no = ? and type = 'REFUND'",
+                Long.class, orderNo)).as("포인트 환불 이력").containsExactly(2_000L);
+        assertThat(orderStatus(orderNo)).isEqualTo("CANCELED");
+        assertThat(stock(productId)).isEqualTo(1);
+        assertThat(earnReversed()).as("적립 회수").isEqualTo(80);
+    }
+
+    @Test
+    @DisplayName("줄 취소의 정산이 교착으로 롤백된 사이 나머지 전액 취소가 끝나도 재고는 한 번만 돌아온다")
+    void fullCancelFinishesBeforeLineSettleRetries() {
+        long other = product(1);
+        String two = checkoutService.createOrder(userId,
+                List.of(new OrderLine(productId, 1), new OrderLine(other, 1))).orderNo();
+        checkoutService.confirm(two, "pk-" + UUID.randomUUID(), Money.krw(20_000), 0, 0, userId);
+        long itemId = jdbc.queryForObject("select i.id from order_items i join orders o on o.id = i.order_id "
+                + "where o.order_no = ? and i.product_id = ?", Long.class, two, productId);
+        AtomicBoolean first = new AtomicBoolean(true);
+        doAnswer(i -> {
+            if (first.compareAndSet(true, false)) {
+                // 롤백으로 주문 잠금이 풀린 뒤, 정산을 다시 하기 전에 나머지를 취소한다
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCompletion(int status) {
+                        CompletableFuture.runAsync(() -> cancelService.cancel(two, 10_000, "나머지", userId)).join();
+                    }
+                });
+                throw DEADLOCK;
+            }
+            return i.callRealMethod();
+        }).when(pointService).reverseEarn(anyLong(), anyLong(), anyString());
+
+        once(() -> cancelService.cancelLine(two, itemId, "취소", userId), CancelResult.class);
+
+        assertThat(orderStatus(two)).isEqualTo("CANCELED");
+        assertThat(stock(productId)).as("줄 취소한 상품").isEqualTo(1);
+        assertThat(stock(other)).as("나머지 상품").isEqualTo(1);
     }
 
     @Test

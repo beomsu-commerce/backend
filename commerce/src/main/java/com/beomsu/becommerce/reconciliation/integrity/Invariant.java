@@ -75,7 +75,12 @@ public enum Invariant {
     /** 결과 모름 결제가 10분 넘게 남았다. 복구가 1~2분, 막힌 건도 최대 10분에 확정한다(ADR-057). 유예와 무관한 고정 기준. */
     UNKNOWN_OVER_10_MINUTES("""
             SELECT p.order_no AS ref FROM payments p WHERE p.status = 'UNKNOWN' AND p.requested_at < ?""",
-            Duration.ofMinutes(10));
+            Duration.ofMinutes(10)),
+
+    /** 재고를 되돌리지 않고 닫은 주문의 확인이 24시간 넘게 남았다(ADR-097). 유예와 무관한 고정 기준. */
+    STOCK_CHECK_OVERDUE("""
+            SELECT c.order_no AS ref FROM stock_checks c WHERE c.status = 'PENDING' AND c.created_at < ?""",
+            Duration.ofHours(24));
 
     private final String sql;
     private final Duration fixedAge;

@@ -32,6 +32,8 @@ class IntegrityMetricNameTest {
             assertThat(scraped).contains("integrity_violations{invariant=\"" + inv.name() + "\"}");
         }
         String rules = Files.readString(RepoRoot.resolve("monitoring/alert-rules.yml"), StandardCharsets.UTF_8);
-        assertThat(rules).contains("max by (invariant) (integrity_violations) > 0");
+        // 재고 확인 지연은 critical 에서 빼고 warning 으로 따로 울린다(ADR-097). 이름이 어긋나면 둘 다 조용해진다
+        assertThat(rules).contains("max by (invariant) (integrity_violations{invariant!=\"STOCK_CHECK_OVERDUE\"}) > 0")
+                .contains("max(integrity_violations{invariant=\"STOCK_CHECK_OVERDUE\"}) > 0");
     }
 }
