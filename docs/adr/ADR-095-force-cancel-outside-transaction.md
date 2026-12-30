@@ -151,6 +151,15 @@ stateDiagram-v2
 - 게이지 `force.cancel.unresolved.oldest.age`: 가장 오래된 `EXECUTING`, `OUTCOME_UNKNOWN`의 나이
 - 알림: 1시간을 넘으면 발화
 
+### 10. 구현하며 정한 것
+
+- 보상 태스크가 `CANCEL_STATE_MISMATCH`를 받으면 바로 `FAILED`로 넘기고 마지막 결과는 `OUTCOME_UNKNOWN`. 다시 보내도 같은 답이고 PG는 이미 환불했을 수 있음
+- 고객 취소의 PG 성공을 장부가 담을 수 없으면(잔액 부족, 취소할 수 없는 상태) `CANCEL_STATE_MISMATCH`
+- `FAILED` 뒤에 온 성공을 반영하지 못하면 `OUTCOME_UNKNOWN`으로 되돌리고, 진행 표시가 비어 있을 때만 다시 채움
+- 복구 주기는 전용 스케줄러 스레드. 기본 스케줄러가 스레드 하나라 `@Scheduled`로는 결제 복구에 밀림
+- 결제 행 잠금은 조회한 엔티티를 `FOR UPDATE`로 다시 읽음(`PaymentLock`). 보상의 바깥 트랜잭션이 이미 읽어 둔 낡은 값을 버림
+- 더한 토스 확정 거절 코드: `EXCEED_CANCEL_AMOUNT_DISCOUNT_AMOUNT`, `NOT_ALLOWED_PARTIAL_REFUND`, `NOT_CANCELABLE_PAYMENT_FOR_DORMANT_USER`, `INVALID_REFUND_ACCOUNT_INFO`, `INVALID_REFUND_ACCOUNT_NUMBER`, `INVALID_BANK`, `FORBIDDEN_BANK_REFUND_REQUEST`, `FAILED_CLOSED_ACCOUNT_REFUND`
+
 ## 배포
 
 - 새 컬럼은 NULL을 허용하거나 기본값을 둬 옛 버전의 저장이 실패하지 않음

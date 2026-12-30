@@ -7,6 +7,23 @@
 > 이 파일은 2026-09-20에 만들었다. 그 이전 릴리스는 GitHub Releases에만 있고 여기로 옮기지 않았다
 > (커밋 로그와 ADR이 그 시기의 기록이다). 여기서부터는 릴리스마다 아래에 한 절씩 더한다.
 
+## Unreleased — 강제 취소가 PG 호출을 트랜잭션 밖에서 한다 (#578)
+
+### 변경
+
+- 강제 취소 승인은 `EXECUTING`을 커밋한 뒤 PG에 한 번만 보내고 결과를 따로 커밋한다. 새 상태 `EXECUTING`, `FAILED`, `OUTCOME_UNKNOWN`
+- 결과를 모르는 요청은 PG 취소 이력 조회로 확정한다(`app.recovery.enabled`). 확정하지 못하면 `POST /api/v1/admin/force-cancels/{id}/resolve`
+- 고객 취소와 강제 취소의 실패 응답이 400/500에서 409/503/504로 바뀌었다(`CANCEL_OUTCOME_UNKNOWN` 등)
+- PG의 "이미 취소됨"은 요청 금액이 장부 잔액과 같을 때만 반영한다
+- 보상 태스크는 강제 취소 진행 중이면 횟수를 올리지 않고 보류한다. 장부와 PG가 어긋나면 `FAILED`
+- DB 마이그레이션 V87(`payments` 두 컬럼, `force_cancel_requests` 상태 값과 컬럼)
+- 알림 `ForceCancelUnresolved`(미확정이 1시간 초과), 게이지 `force.cancel.unresolved.oldest.age`
+- 운영 화면에 상태별 목록, 실패 사유, 수동 확정
+
+### 왜
+
+[ADR-095](docs/adr/ADR-095-force-cancel-outside-transaction.md)
+
 ## Unreleased — 정산 지급 지시를 share group consumer로 보낼 수 있다 (#559)
 
 ### 변경

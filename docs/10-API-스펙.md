@@ -38,8 +38,12 @@
 | 409 | `PAYMENT_RESULT_PENDING` | 앞선 결제의 결과를 아직 모름. 잠시 후 재시도. 여기서 새 승인을 내보내면 이중결제 |
 | 409 | `STOCK_CONCURRENCY` / `WALLET_CONCURRENCY` | 재고·잔액 경합(조건부 UPDATE 실패). 재시도 안내 |
 | 409 | `DUPLICATE_REQUEST` | 같은 요청이 동시에 들어와 유니크 제약에 부딪힘(예: 찜 동시 추가). 결과는 이미 의도한 대로이므로 다시 조회 |
-| 409 | `CANCEL_IN_PROGRESS` | 같은 주문의 다른 줄 취소가 진행 중(진행 표식 임대 5분). 잠시 후 주문을 다시 조회 |
-| 409 | `CANCEL_STATE_MISMATCH` | 취소를 계획한 뒤 결제 잔액이나 환불액이 바뀜. 주문을 다시 조회하고 판단 |
+| 409 | `CANCEL_IN_PROGRESS` | 같은 주문의 다른 줄 취소(진행 표식 임대 5분)나 같은 결제의 강제 취소가 진행 중. 잠시 후 주문을 다시 조회 |
+| 409 | `CANCEL_STATE_MISMATCH` | 취소를 계획한 뒤 결제 잔액이나 환불액이 바뀜. PG에 남은 금액이나 "이미 취소됨" 응답이 장부와 다른 경우 포함. 주문을 다시 조회하고 판단 |
+| 409 | `CANCEL_NOT_RETRYABLE` | PG가 취소를 거절하기로 확정. 다시 보내도 결과가 같음 |
+| 503 | `CANCEL_CIRCUIT_OPEN` | PG 취소 서킷이 열려 보내지 않음. 잠시 후 다시 요청 |
+| 503 | `CANCEL_CONNECT_FAILED` | PG에 요청을 보내지 못함(연결 실패, 경로 없음, 취소 미지원) |
+| 504 | `CANCEL_OUTCOME_UNKNOWN` | PG가 처리했는지 모름(타임아웃, 5xx, 모르는 오류 코드). 취소됐을 수 있음 |
 | 409 | `LINE_ALREADY_CANCELED` | 이미 취소된 줄 |
 | 409 | `COUPON_REFUND_NEGATIVE` | 할인 회수 정책에서 이 줄을 취소하면 환불이 음수. 전액 취소로만 끝낼 수 있음 |
 | 404 | `COUPON_NOT_FOUND` | 쿠폰 코드 없음 |
@@ -48,9 +52,9 @@
 | 400 | `LINE_CANCEL_ONLY` | 쿠폰 주문의 금액 단위 부분 취소. 줄 취소를 쓰거나 전액 취소 |
 | 422 | `IDEMPOTENCY_KEY_REUSED` | 같은 멱등키에 다른 요청 본문(토스페이먼츠와 동일 시맨틱) |
 
-> PG 오류는 별도 HTTP 코드로 나가지 않는다.
+> 결제 승인의 PG 오류는 별도 HTTP 코드로 나가지 않는다.
 > PG가 실패하거나 응답이 없으면 결제를 `UNKNOWN`으로 보존하고, 복구 배치가 조회로 확정한다(ADR·04 문서).
-> 클라이언트가 받는 것은 승인 응답의 상태값이다(502/504 없음).
+> 클라이언트가 받는 것은 승인 응답의 상태값이다(승인에는 502/504 없음). 취소의 503, 504는 위 표를 따른다.
 > PG 쪽 코드(`PROVIDER_ERROR`, `UNKNOWN_PAYMENT_ERROR` 등)는 내부 판정에만 쓰고 노출하지 않는다.
 > 외부 사업자의 코드 체계에 우리 API가 묶이면 안 된다.
 
@@ -247,13 +251,17 @@
 서버 내부 처리:
 - 멱등키 → `cancelAmount ≤ balanceAmount` 검증(조건부 UPDATE) → PG 취소 호출
 - payment_cancels 기록 + balance 차감 + 역분개 + outbox 이벤트
-- PG 타임아웃 시 취소도 UNKNOWN → 복구 배치 대상
+- 고객 취소의 PG 타임아웃은 `CANCEL_OUTCOME_UNKNOWN`(504). 장부는 바꾸지 않고 복구 배치도 고객 취소는 다루지 않는다(ADR-095)
+- PG의 "이미 취소됨"은 요청 금액이 장부 잔액과 같을 때만 반영한다
 
 | 에러 | code |
 |---|---|
 | 400 | `CANCEL_AMOUNT_EXCEEDED`: 취소 가능 잔액 초과 |
 | 409 | `INVALID_STATE_TRANSITION`: DONE/PARTIAL_CANCELED 외 상태에서 취소 시도 |
-| 503 | `CANCEL_CIRCUIT_OPEN`: PG 취소 서킷이 열려 보내지 않음. 잠시 후 다시 요청 |
+| 409 | `CANCEL_IN_PROGRESS`: 같은 결제의 강제 취소가 진행 중 |
+| 409 | `CANCEL_NOT_RETRYABLE` / `CANCEL_STATE_MISMATCH`: PG의 확정 거절 / 장부와 PG 불일치 |
+| 503 | `CANCEL_CIRCUIT_OPEN` / `CANCEL_CONNECT_FAILED`: PG에 보내지 않음. 잠시 후 다시 요청 |
+| 504 | `CANCEL_OUTCOME_UNKNOWN`: PG 처리 여부를 모름 |
 
 ---
 
@@ -287,8 +295,9 @@
 | GET | `/admin/payments` | 복합 검색(orderNo, paymentKey, 기간, 상태, 금액, 커서 페이지네이션) |
 | GET | `/admin/payments/{id}/timeline` | 결제 타임라인(history + 웹훅 + 대사 결과 통합) |
 | POST | `/admin/payments/{id}/force-cancel` | 강제 취소 요청 `{"cancelAmount": 5000, "reason": "..."}`. 승인 대기(`REQUESTED`)로만 저장하고 PG를 부르지 않음 |
-| GET | `/admin/force-cancels?status=REQUESTED` | 강제 취소 요청 목록. `status`를 생략하면 `REQUESTED` |
-| POST | `/admin/force-cancels/{requestId}/approve` | 승인과 동시에 PG 취소 실행. 요청자가 승인하면 `MAKER_CHECKER_VIOLATION`. 취소가 실패하면 요청은 `REQUESTED`로 남음 |
+| GET | `/admin/force-cancels?status=REQUESTED` | 강제 취소 요청 목록. `status`를 생략하면 `REQUESTED`. 값은 아래 상태 표 |
+| POST | `/admin/force-cancels/{requestId}/approve` | 승인을 커밋한 뒤 트랜잭션 밖에서 PG 취소 실행. 결과별 상태는 아래 표 |
+| POST | `/admin/force-cancels/{requestId}/resolve` | 조회로 확정하지 못한 요청의 수동 확정. 아래 절 |
 | POST | `/admin/force-cancels/{requestId}/reject` | 거부. PG를 부르지 않음 |
 | POST | `/admin/payments/{id}/sync` | PG 조회 API 강제 동기화(웹훅 누락 대응) |
 | GET | `/admin/reconciliations?result=PENDING` | 대사 불일치 큐 |
@@ -302,6 +311,41 @@
 | POST | `/admin/orders/narrative/compare/{id}` | 선택 `{"choice": "A"\|"B"\|"TIE"}`. 고른 뒤에야 출처 공개 |
 | GET | `/admin/orders/narrative/compare/stats` | 집계. 이 표가 쌓인 다음에 기본값을 정한다 |
 
+### 강제 취소 (ADR-095)
+
+| status | 의미 |
+|---|---|
+| `REQUESTED` | 승인 대기. 보내지 않았음이 확실한 실패 뒤에도 여기로 돌아온다 |
+| `EXECUTING` | 승인을 커밋했고 PG 호출 중. 임대 3분 |
+| `OUTCOME_UNKNOWN` | PG 처리 여부를 모름. 조회로만 확정하고 다시 보내지 않는다 |
+| `EXECUTED` | 취소됨. 장부 반영 완료 |
+| `FAILED` | 취소되지 않음. 늦게 온 성공 응답은 `EXECUTED`로 반영한다 |
+| `REJECTED` | 승인자가 거부 |
+
+`approve`의 응답
+
+| HTTP | code | 요청 상태 |
+|---|---|---|
+| 200 | 없음 | `EXECUTED` |
+| 503 | `CANCEL_CIRCUIT_OPEN`, `CANCEL_CONNECT_FAILED` | `REQUESTED` |
+| 409 | `CANCEL_STATE_MISMATCH` | `REQUESTED` |
+| 409 | `CANCEL_NOT_RETRYABLE` | `FAILED` |
+| 504 | `CANCEL_OUTCOME_UNKNOWN` | `OUTCOME_UNKNOWN`. 결과 커밋이 실패하면 `EXECUTING` |
+| 409 | `PAYMENT_UNRESOLVED`, `PAYMENT_ALREADY_SETTLED`, `CANCEL_IN_PROGRESS` | 승인 전 거절. `REQUESTED` |
+| 409 | `INVALID_STATE_TRANSITION` | 이미 처리 중이거나 끝난 요청 |
+| 403 | `MAKER_CHECKER_VIOLATION` | 요청자 본인 승인 |
+
+수동 확정 `POST /admin/force-cancels/{requestId}/resolve`
+
+```json
+{ "canceled": true, "note": "PG 화면에서 확인", "pgTransactionKey": "...", "canceledAt": "2026-12-30T05:00:00Z" }
+```
+
+- `EXECUTING`, `OUTCOME_UNKNOWN`만 받는다. 승인 뒤 임대 3분과 유예(`app.force-cancel.missing-grace`, 기본 30분)가 지나야 한다
+- 승인자는 확정할 수 없다(`MAKER_CHECKER_VIOLATION`). `note`는 필수
+- `canceled=true`는 PG 거래키와 취소 시각이 필수이고 이력에 이미 있는 거래키는 거절한다(`DUPLICATE_REQUEST`). `false`면 `FAILED`
+- 입력 오류는 `INVALID_RESOLUTION`(400), 감사 로그 `AUDIT`에 남긴다
+
 ---
 
 ## 5. 내부 배치
@@ -311,6 +355,7 @@
 | 배치 | 주기 | 동작 |
 |---|---|---|
 | 복구 배치 | 1분 | `UNKNOWN`/`IN_PROGRESS` T분 초과 건 → PG 조회 → 확정/망취소 |
+| 강제 취소 확정 | 1분 | 임대가 지난 `EXECUTING`과 `OUTCOME_UNKNOWN` → PG 취소 이력 조회 → `EXECUTED`/`FAILED`/유지. `app.recovery.enabled`가 켠다 |
 | 보상 배치 | 1분 | `compensation_tasks` PENDING + `next_retry_at` 도래 건 실행, 백오프 재시도 |
 | Outbox 발행 | 5초 폴링 | PENDING → Kafka 발행 → PUBLISHED. 별도 배치: 5분 이상 미발행 감지 알림 + 재발행 |
 | 주문 만료 | 1분 | PENDING_PAYMENT 30분 초과 → EXPIRED (가상계좌 확장 시 dueDate 스캔도 여기) |
