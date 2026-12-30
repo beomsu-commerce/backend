@@ -316,6 +316,14 @@ public class PaymentService {
                 .orElse(0L);
     }
 
+    /** 주문의 현재 결제 시도에 반영된 강제 취소가 있는지(ADR-097). */
+    @Transactional(readOnly = true)
+    public boolean hasForceCancel(String orderNo) {
+        return paymentRepository.findFirstByOrderNoOrderByIdDesc(orderNo)
+                .map(p -> p.getForceCancelCount() > 0)
+                .orElse(false);
+    }
+
     /**
      * 주문의 <b>승인 완료(DONE)</b> 결제 금액 — 차지백 검증용. 승인된 카드 결제가 없으면 empty.
      * dispute가 차지백 금액이 원 결제 금액을 넘지 않는지, 실존 주문인지 대조할 때 쓴다(가짜/과다 차지백 차단).

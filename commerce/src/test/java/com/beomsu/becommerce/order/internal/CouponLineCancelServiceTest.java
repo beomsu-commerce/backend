@@ -51,7 +51,12 @@ class CouponLineCancelServiceTest {
         stockDeductionService = mock(StockDeductionService.class);
         events = mock(ApplicationEventPublisher.class);
         cancelTx = new CancelTx(orderRepository, paymentService, pointService, walletService,
-                stockDeductionService, events);
+                stockDeductionService, events,
+                new OrderClosure(paymentService, pointService, walletService, mock(StockCheckRepository.class)));
+    }
+
+    private CancelResult settle(Order order, CancelTx.Plan plan) {
+        return cancelTx.settle(order.getOrderNo(), plan, cancelTx.version(order.getOrderNo()));
     }
 
     private CancelService service(String policy) {
@@ -69,6 +74,7 @@ class CouponLineCancelServiceTest {
         order.startPayment();
         order.markPaid();
         when(orderRepository.findByOrderNo(order.getOrderNo())).thenReturn(Optional.of(order));
+        when(orderRepository.findByOrderNoForUpdate(order.getOrderNo())).thenReturn(Optional.of(order));
         return order;
     }
 
@@ -191,7 +197,7 @@ class CouponLineCancelServiceTest {
                 .isInstanceOf(OrderException.class)
                 .satisfies(e -> assertThat(((OrderException) e).code()).isEqualTo("CANCEL_IN_PROGRESS"));
 
-        cancelTx.settle(order.getOrderNo(), planB);   // 표식을 내린다
+        settle(order, planB);   // 표식을 내린다
         cardBalance(order, 37_000 - 9_250);
         CancelTx.Plan planC = cancelTx.planLine(order.getOrderNo(), 3L, 1L, keep);
         assertThat(planC.line().refund()).isEqualTo(9_250);
@@ -222,10 +228,10 @@ class CouponLineCancelServiceTest {
         CancelTx.Plan planC = cancelTx.planLine(order.getOrderNo(), 3L, 1L, clawback);   // 남은 30,000: 유지
         order.releaseLineCancel();
         CancelTx.Plan planB = cancelTx.planLine(order.getOrderNo(), 2L, 1L, clawback);
-        cancelTx.settle(order.getOrderNo(), planB);
+        settle(order, planB);
 
         // 지금 보면 C 를 빼면 남은 20,000 < 30,000 이라 회수해야 하고 환불액은 9,250 - 1,500
-        assertThatThrownBy(() -> cancelTx.settle(order.getOrderNo(), planC))
+        assertThatThrownBy(() -> settle(order, planC))
                 .isInstanceOf(OrderException.class)
                 .satisfies(e -> assertThat(((OrderException) e).code()).isEqualTo("CANCEL_STATE_MISMATCH"));
         assertThat(order.getItems().get(2).isCanceled()).isFalse();

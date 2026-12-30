@@ -1,129 +1,197 @@
 package com.beomsu.becommerce.order.internal;
 
-import com.beomsu.becommerce.payment.forcecancel.ForceCancelService;
-import com.beomsu.becommerce.point.PointService;
+import com.beomsu.becommerce.payment.PaymentForceCanceledEvent;
+import com.beomsu.becommerce.payment.pg.LedgerPgStub;
+import com.beomsu.becommerce.payment.pg.ResilientPgClient;
 import com.beomsu.becommerce.reconciliation.integrity.Invariant;
-import com.beomsu.becommerce.shared.Money;
 import com.beomsu.becommerce.testsupport.SharedContainers;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.mockito.invocation.InvocationOnMock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.modulith.events.IncompleteEventPublications;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
-import java.util.UUID;
-import java.util.function.Supplier;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.when;
 
 /**
- * 카드가 전액 환불된 뒤 주문 · 재고 · 포인트 · 에스크로가 어떻게 남는지 실 MySQL 로 본다.
- * 판정은 정합성 검사의 "주문은 PAID 인데 승인된 결제가 없다" 규칙으로 한다.
+ * ADR-097 의 시나리오를 실 MySQL(Flyway + {@code ddl-auto=validate})에서 돌리고, 실제 리스너 · 재시도 · 재제출과
+ * 에스크로를 끝까지 본다.
+ *
+ * <p>물려받은 시나리오는 반영 시점을 테스트가 정하므로 리스너가 부르는 반영은 건너뛴다. {@link #realListener} 를
+ * 켠 테스트만 리스너가 실제로 반영한다.
  */
 @Tag("integration")
 @SpringBootTest
-class OrderAfterForceCancelMySqlTest extends StockReservationTestSupport {
+@Import(OrderAfterForceCancelScenarios.ProbeConfig.class)
+class OrderAfterForceCancelMySqlTest extends OrderAfterForceCancelScenarios {
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry registry) {
         SharedContainers.register(registry, "OrderAfterForceCancel");
     }
 
-    @Autowired ForceCancelService forceCancelService;
-    @Autowired CancelService cancelService;
+    private static final AtomicLong SEQ = new AtomicLong();
+
+    @MockitoBean
+    ResilientPgClient pgClient;
+
+    @MockitoSpyBean
+    ForceCancelOrderTx listenerTx;
+
     @Autowired PurchaseConfirmationService purchaseConfirmationService;
-    @Autowired PointService pointService;
+    @Autowired IncompleteEventPublications publications;
 
-    private final long userId = user();
+    private final LedgerPgStub stub = new LedgerPgStub();
+    private final AtomicBoolean realListener = new AtomicBoolean();
+    private final AtomicInteger listenerCalls = new AtomicInteger();
 
-    @Test
-    @DisplayName("대조군: 고객이 전액 취소하면 정합성 규칙을 어기지 않는다")
-    void customerFullCancel() throws Exception {
-        long productId = product(3);
-        String orderNo = order(userId, productId);
-        pay(orderNo, userId, "pk-" + UUID.randomUUID());
-        report("승인 뒤", orderNo, productId);
+    @Override
+    LedgerPgStub pg() {
+        return stub;
+    }
 
-        cancelService.cancel(orderNo, 10_000, "변심", userId);
+    @BeforeEach
+    void wire() {
+        when(pgClient.approve(any())).thenAnswer(i -> stub.approve(i.getArgument(0)));
+        when(pgClient.cancel(any())).thenAnswer(i -> stub.cancel(i.getArgument(0)));
+        when(pgClient.lookupCancellation(anyString(), nullable(String.class)))
+                .thenAnswer(i -> stub.lookupCancellation(i.getArgument(0), i.getArgument(1)));
+        doAnswer(this::onApply).when(listenerTx).apply(any());
+    }
 
-        awaitEscrow(orderNo, "REFUNDED");
-        report("고객 전액 취소 뒤", orderNo, productId);
-        assertThat(paidWithoutPayment(orderNo)).isFalse();
-        assertThat(orderStatus(orderNo)).isEqualTo("CANCELED");
+    private Object onApply(InvocationOnMock invocation) throws Throwable {
+        if (MANUAL.get()) {
+            return invocation.callRealMethod();
+        }
+        if (realListener.get()) {
+            listenerCalls.incrementAndGet();
+            return invocation.callRealMethod();
+        }
+        return null;
+    }
+
+    @Override
+    long product(int quantity) {
+        long id = 90_597_000L + SEQ.incrementAndGet();
+        jdbc.update("INSERT INTO products (product_id, name, price) VALUES (?, ?, 10000)", id, "강제 취소 " + id);
+        jdbc.update("INSERT INTO stock (product_id, quantity, version) VALUES (?, ?, 0)", id, quantity);
+        return id;
+    }
+
+    @Override
+    long user() {
+        return 7_597_000L + SEQ.incrementAndGet();
     }
 
     @Test
-    @DisplayName("카드만 쓴 주문을 전액 강제 취소해도 정합성 규칙을 어기지 않는다")
-    void forceFullCancelOfCardOnlyOrder() throws Exception {
-        long productId = product(3);
-        String orderNo = order(userId, productId);
-        pay(orderNo, userId, "pk-" + UUID.randomUUID());
+    @DisplayName("리스너: 전액 강제 취소 뒤 주문이 닫히고 구매 확정은 거절")
+    void listenerClosesOrder() throws Exception {
+        realListener.set(true);
+        Paid p = paid(10_000, 0);
 
-        forceCancel(orderNo, 10_000);
+        force(p, 10_000);
 
-        awaitEscrow(orderNo, "REFUNDED");
-        report("강제 전액 취소 뒤", orderNo, productId);
-        System.out.println("구매 확정 시도: " + codeOf(() -> purchaseConfirmationService.confirmPurchase(orderNo, userId)));
-        System.out.println("고객 취소 시도: " + codeOf(() -> cancelService.cancel(orderNo, 10_000, "변심", userId)));
-        assertThat(paidWithoutPayment(orderNo)).as("주문은 PAID 인데 승인된 결제가 없음").isFalse();
+        awaitTrue(() -> "CANCELED".equals(status(p)));
+        awaitTrue(() -> "REFUNDED".equals(escrow(p)));
+        assertThat(violates(Invariant.ORDER_PAID_PAYMENT_NOT_DONE, p.orderNo())).isFalse();
+        assertThat(codeOf(() -> purchaseConfirmationService.confirmPurchase(p.orderNo(), p.userId())))
+                .doesNotStartWith("성공");
     }
 
     @Test
-    @DisplayName("포인트를 함께 쓴 주문의 카드를 전액 강제 취소해도 정합성 규칙을 어기지 않는다")
-    void forceFullCancelOfMixedOrder() throws Exception {
-        long productId = product(3);
-        pointService.earn(userId, 6_000, "seed-" + UUID.randomUUID());
-        String orderNo = order(userId, productId);
-        checkoutService.confirm(orderNo, "pk-" + UUID.randomUUID(), Money.krw(4_000), 6_000, 0, userId);
-        report("승인 뒤", orderNo, productId);
+    @DisplayName("카드 전액 강제 취소 뒤 구매 확정은 거절되고 주문과 에스크로는 그대로")
+    void purchaseConfirmationIsRejected() throws Exception {
+        realListener.set(true);
+        Paid p = paid(4_000, 6_000);
 
-        forceCancel(orderNo, 4_000);
+        force(p, 4_000);
 
-        awaitEscrow(orderNo, "REFUNDED");
-        report("카드 몫 강제 전액 취소 뒤", orderNo, productId);
-        System.out.println("고객의 남은 포인트 몫 취소 시도: "
-                + codeOf(() -> cancelService.cancel(orderNo, 6_000, "변심", userId)));
-        report("남은 몫 취소 뒤", orderNo, productId);
-        assertThat(paidWithoutPayment(orderNo)).as("주문은 PAID 인데 승인된 결제가 없음").isFalse();
+        awaitTrue(() -> "REFUNDED".equals(escrow(p)));
+        awaitTrue(() -> reversed(p) == 40);
+        assertThat(codeOf(() -> purchaseConfirmationService.confirmPurchase(p.orderNo(), p.userId())))
+                .doesNotStartWith("성공");
+        assertThat(status(p)).isEqualTo("PAID");
+        assertThat(escrow(p)).isEqualTo("REFUNDED");
     }
 
-    private void forceCancel(String orderNo, long amount) {
-        long paymentId = jdbc.queryForObject("select id from payments where order_no = ?", Long.class, orderNo);
-        long id = forceCancelService.request(paymentId, amount, "분쟁 정정", "maker").id();
-        assertThat(forceCancelService.approve(id, "checker").status()).isEqualTo("EXECUTED");
+    @Test
+    @DisplayName("리스너: 잠금 실패는 새 트랜잭션으로 다시 해 성공")
+    void listenerRetriesInNewTransaction() throws Exception {
+        realListener.set(true);
+        AtomicBoolean failed = new AtomicBoolean();
+        doAnswer(i -> {
+            i.callRealMethod();
+            if (failed.compareAndSet(false, true)) {
+                throw new CannotAcquireLockException("교착 주입");
+            }
+            return null;
+        }).when(pointService).reverseEarnOnce(anyLong(), anyLong(), anyString(), anyString());
+        Paid p = paid(10_000, 0);
+
+        force(p, 10_000);
+
+        awaitTrue(() -> "CANCELED".equals(status(p)));
+        assertThat(listenerCalls).hasValue(2);
+        assertThat(reversed(p)).isEqualTo(100);
     }
 
-    private boolean paidWithoutPayment(String orderNo) {
-        return jdbc.queryForList("select ref from (" + Invariant.ORDER_PAID_PAYMENT_NOT_DONE.sql()
-                        + ") v where ref = ?", String.class,
-                java.sql.Timestamp.valueOf("2099-01-01 00:00:00"), orderNo).size() == 1;
+    @Test
+    @DisplayName("리스너: 실패한 발행을 다시 내면 한 번 처리한 것과 같음")
+    void resubmittedPublication() throws Exception {
+        realListener.set(true);
+        AtomicBoolean failed = new AtomicBoolean();
+        doAnswer(i -> {
+            i.callRealMethod();
+            if (failed.compareAndSet(false, true)) {
+                throw new IllegalStateException("처리 중 중단");
+            }
+            return null;
+        }).when(pointService).reverseEarnOnce(anyLong(), anyLong(), anyString(), anyString());
+        Paid p = paid(10_000, 0);
+
+        force(p, 10_000);
+        awaitTrue(failed::get);
+        assertThat(status(p)).isEqualTo("PAID");
+        assertThat(reversed(p)).isZero();
+
+        publications.resubmitIncompletePublications(publication -> publication.getEvent()
+                instanceof PaymentForceCanceledEvent e && e.orderNo().equals(p.orderNo()));
+
+        awaitTrue(() -> "CANCELED".equals(status(p)));
+        assertThat(reversed(p)).isEqualTo(100);
+        assertThat(checks(p)).containsExactly("PENDING");
     }
 
-    /** 결제 취소 이벤트의 소비가 끝났는지를 에스크로 상태로 본다. */
-    private void awaitEscrow(String orderNo, String expected) throws InterruptedException {
-        String status = null;
-        for (int i = 0; i < 100 && !expected.equals(status); i++) {
-            status = jdbc.queryForList("select status from escrow_holds where order_no = ?", String.class, orderNo)
-                    .stream().findFirst().orElse(null);
+    private String escrow(Paid p) {
+        return jdbc.queryForList("select status from escrow_holds where order_no = ?", String.class, p.orderNo())
+                .stream().findFirst().orElse(null);
+    }
+
+    /** 비동기 리스너의 결과를 최대 20초 기다린다. */
+    private static void awaitTrue(BooleanSupplier condition) throws InterruptedException {
+        for (int i = 0; i < 200 && !condition.getAsBoolean(); i++) {
             Thread.sleep(100);
         }
-        assertThat(status).as("에스크로").isEqualTo(expected);
-    }
-
-    private void report(String when, String orderNo, long productId) {
-        System.out.printf("[%s] 주문=%s 결제=%s 재고=%d 포인트 잔액=%d 환불 가능한 포인트=%d%n", when,
-                orderStatus(orderNo),
-                jdbc.queryForObject("select status from payments where order_no = ?", String.class, orderNo),
-                stock(productId), pointService.balance(userId), pointService.refundableAmount(orderNo));
-    }
-
-    private static String codeOf(Supplier<?> work) {
-        try {
-            return "성공 " + work.get();
-        } catch (RuntimeException e) {
-            return e.getClass().getSimpleName() + " " + e.getMessage();
-        }
+        assertThat(condition.getAsBoolean()).isTrue();
     }
 }

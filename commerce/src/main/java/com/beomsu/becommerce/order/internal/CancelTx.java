@@ -9,6 +9,7 @@ import com.beomsu.becommerce.payment.PaymentService;
 import com.beomsu.becommerce.point.PointService;
 import com.beomsu.becommerce.wallet.WalletService;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,16 +33,26 @@ class CancelTx {
     private final WalletService walletService;
     private final StockDeductionService stockDeductionService;
     private final ApplicationEventPublisher events;
+    private final OrderClosure closure;
 
     CancelTx(OrderRepository orderRepository, PaymentService paymentService, PointService pointService,
              WalletService walletService, StockDeductionService stockDeductionService,
-             ApplicationEventPublisher events) {
+             ApplicationEventPublisher events, OrderClosure closure) {
         this.orderRepository = orderRepository;
         this.paymentService = paymentService;
         this.pointService = pointService;
         this.walletService = walletService;
         this.stockDeductionService = stockDeductionService;
         this.events = events;
+        this.closure = closure;
+    }
+
+    /** 정산에 들어가기 직전의 주문 버전. {@link #settle} 이 그사이 다른 고객 취소가 커밋했는지 가린다. */
+    @Transactional(readOnly = true)
+    public long version(String orderNo) {
+        return orderRepository.findByOrderNo(orderNo)
+                .orElseThrow(() -> OrderException.orderNotFound(orderNo))
+                .getVersion();
     }
 
     /**
@@ -138,12 +149,20 @@ class CancelTx {
     /**
      * Phase 3 — 정산(짧은 tx). 카드 취소가 끝난 뒤 내부 자원을 되돌린다. 포인트·월렛 환불과 적립 회수는
      * orderNo 멱등이라, Phase 2와 3 사이에서 앱이 죽어 재시도로 다시 들어와도 이중 환불되지 않는다.
+     *
+     * <p>첫 읽기로 주문을 잠근다(ADR-097). 카드 환불이 끝난 뒤라 강제 취소 반영과 겹쳐 버전 충돌로 지면 되살릴
+     * 길이 없다. 대신 잠금을 기다린 쪽도 최신 버전을 읽으므로, 다른 고객 취소와의 겹침은 {@code versionAtEntry}
+     * 와 비교해 거절한다. 강제 취소 반영은 주문을 닫을 때만 버전을 올리고, 그때는 돌려줄 포인트 · 월렛이 없다.
      */
     @Transactional
-    public CancelResult settle(String orderNo, Plan plan) {
-        Order order = orderRepository.findByOrderNo(orderNo)
+    public CancelResult settle(String orderNo, Plan plan, long versionAtEntry) {
+        Order order = orderRepository.findByOrderNoForUpdate(orderNo)
                 .orElseThrow(() -> OrderException.orderNotFound(orderNo));
         RefundAllocation alloc = plan.alloc();
+        if (order.getVersion() != versionAtEntry && (order.getStatus() != OrderStatus.CANCELED
+                || alloc.fromPoint() > 0 || alloc.fromWallet() > 0)) {
+            throw new ObjectOptimisticLockingFailureException(Order.class, orderNo);
+        }
 
         // 환불·상태 변경보다 <b>먼저</b> Order 버전을 올려 직렬화한다 — 모든 취소 유형에 건다. 부분취소는
         // 상태를 바꾸지 않아 저장이 없고, 전액취소도 지금까지는 상태 전이 저장이 환불 <b>뒤</b>여서, 같은
@@ -201,7 +220,17 @@ class CancelTx {
         }
         // 금액 단위 부분취소는 수량 단위 재고에 매핑되지 않아 복원하지 않는다. 주문은 PAID 유지.
 
-        if (closes || canceledLine != null) {
+        // 강제 취소가 낀 주문은 지금 잔액으로 한 번 더 판정한다(ADR-097). 고객 취소만 있으면 위 판정 그대로다
+        boolean closedByBalance = false;
+        if (paymentService.hasForceCancel(orderNo)) {
+            if (closes) {
+                closure.reverseRemainingEarn(order);
+            } else {
+                closedByBalance = closure.closeWithoutRestock(order);
+            }
+        }
+
+        if (closes || closedByBalance || canceledLine != null) {
             // 상태 전이와 줄 취소를 saveAndFlush 한 번으로 명시 영속한다. 이 경로는 조회와 변경 사이에 트랜잭션
             // 경계가 있어 엔티티가 detached일 수 있고, 그러면 dirty check가 아예 동작하지 않는다
             // (ReadOnlyFlushSemanticsTest ④). 같은 엔티티를 두 번 저장하면 마지막 줄 취소에서 낙관 충돌이 났다(#509).

@@ -44,7 +44,8 @@ class CancelServiceTest {
         // 취소 사가의 트랜잭션 경계 빈을 실제로 조립해 넣는다 — 오케스트레이터와 각 단계를 함께 검증한다.
         CancelTx cancelTx = new CancelTx(orderRepository, paymentService, pointService,
                 walletService, stockDeductionService,
-                mock(org.springframework.context.ApplicationEventPublisher.class));
+                mock(org.springframework.context.ApplicationEventPublisher.class),
+                new OrderClosure(paymentService, pointService, walletService, mock(StockCheckRepository.class)));
         service = new CancelService(cancelTx, paymentService);
     }
 
@@ -55,6 +56,7 @@ class CancelServiceTest {
         order.startPayment(); // PENDING_PAYMENT → PAYMENT_IN_PROGRESS
         order.markPaid();     // PAYMENT_IN_PROGRESS → PAID
         when(orderRepository.findByOrderNo(order.getOrderNo())).thenReturn(Optional.of(order));
+        when(orderRepository.findByOrderNoForUpdate(order.getOrderNo())).thenReturn(Optional.of(order));
         return order;
     }
 
@@ -179,6 +181,7 @@ class CancelServiceTest {
         Order order = Order.create(1L, List.of(OrderItem.of(100L, "상품A", 10_000, 2)));
         // PENDING_PAYMENT 상태 그대로
         when(orderRepository.findByOrderNo(order.getOrderNo())).thenReturn(Optional.of(order));
+        when(orderRepository.findByOrderNoForUpdate(order.getOrderNo())).thenReturn(Optional.of(order));
 
         assertThatThrownBy(() -> service.cancel(order.getOrderNo(), 20_000, "고객변심", 1L))
                 .isInstanceOf(OrderException.class)

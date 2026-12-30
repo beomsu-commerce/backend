@@ -65,6 +65,14 @@ public class StockDeductionService {
         stockRepository.restore(productId, qty);
     }
 
+    /** 재고 행이 없으면 실패하는 복원. 올린 수량을 사람에게 답하는 곳에서 쓴다(ADR-097). */
+    @Transactional
+    public void restoreExisting(long productId, int qty) {
+        if (stockRepository.restore(productId, qty) == 0) {
+            throw new OrderException("STOCK_CHECK_RESTORE_FAILED", "재고 행이 없어 올리지 못했습니다: 상품 " + productId);
+        }
+    }
+
     /** 비관적 락 — 행을 잠그고 차감. */
     @Transactional
     public void deductPessimistic(long productId, int qty) {

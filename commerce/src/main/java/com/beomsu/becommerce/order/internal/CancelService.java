@@ -60,7 +60,12 @@ public class CancelService {
         }
 
         // Phase 3 (tx) — 내부 자원 환불·적립 회수·재고 복원·주문 상태 확정.
-        return cancelTx.settle(orderNo, plan);
+        return settle(orderNo, plan);
+    }
+
+    private CancelResult settle(String orderNo, CancelTx.Plan plan) {
+        long version = cancelTx.version(orderNo);
+        return cancelTx.settle(orderNo, plan, version);
     }
 
     /**
@@ -74,6 +79,6 @@ public class CancelService {
         if (plan.alloc().fromCard() > 0) {
             paymentService.cancelByOrderNo(orderNo, Money.krw(plan.alloc().fromCard()), reason);
         }
-        return cancelTx.settle(orderNo, plan);
+        return settle(orderNo, plan);
     }
 }
