@@ -77,6 +77,8 @@ public class GlobalExceptionHandler {
             // 대기열 게이트: 요청 자체는 유효하나 지금은 받아줄 수 없다(줄 서면 됨) → 403(권한 문제)이
             // 아니라 429가 의미에 맞다. 클라이언트는 enter → status 폴링 후 재시도하면 된다.
             case "QUEUE_PASS_REQUIRED", "AUTH_HASH_CAPACITY" -> HttpStatus.TOO_MANY_REQUESTS; // 429
+            // 취소 서킷이 열려 PG 에 보내지 않았다(#477). 요청을 고칠 일이 아니라 잠시 후 다시 보내면 된다.
+            case "CANCEL_CIRCUIT_OPEN" -> HttpStatus.SERVICE_UNAVAILABLE;                    // 503
             default -> HttpStatus.BAD_REQUEST;                                               // 400 (INVALID_* 포함)
         };
     }

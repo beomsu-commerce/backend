@@ -19,6 +19,7 @@ import com.beomsu.becommerce.payment.pg.PgUnreachableException;
 import com.beomsu.becommerce.payment.pg.PgClient;
 import com.beomsu.becommerce.payment.pg.PgQueryResult;
 import com.beomsu.becommerce.shared.Money;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -290,6 +291,10 @@ public class PaymentService {
             // PG 내부 예외를 모듈 밖으로 새게 두지 않는다. 호출자(보상 실행기)는 "재시도해도 같다"는
             // 사실만 알면 되므로 payment 모듈의 코드로 번역해 넘긴다.
             throw new PaymentException("CANCEL_NOT_RETRYABLE", e.getMessage());
+        } catch (CallNotPermittedException e) {
+            // 취소 서킷이 열려 거절된 호출은 PG 로 나가지 않았다. 번역하지 않으면 보상 실행기의
+            // catch-all 로 빠져 결과 분류 없이(last_outcome = NULL) 기록된다(#477).
+            throw new PaymentException("CANCEL_CIRCUIT_OPEN", e.getMessage());
         } catch (org.springframework.web.client.ResourceAccessException e) {
             // 취소 결과가 미확정인 실패도 같은 이유로 payment 모듈의 코드로 번역한다. 보상 실행기가
             // "재시도하면 되나"뿐 아니라 "결과를 아나"까지 구분해 기록해야 하는데, 그 판별 기준

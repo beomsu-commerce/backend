@@ -7,11 +7,14 @@ import com.beomsu.becommerce.payment.internal.PaymentCancelTx;
 import com.beomsu.becommerce.payment.internal.PaymentRepository;
 import com.beomsu.becommerce.payment.pg.PgCancelCommand;
 import com.beomsu.becommerce.payment.pg.PgClient;
+import com.beomsu.becommerce.payment.pg.ResilientPgClient;
 import com.beomsu.becommerce.shared.Money;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.HttpServerErrorException;
@@ -172,6 +175,39 @@ class CompensationExecutorTest {
     }
 
     @Test
+    @DisplayName("취소 서킷 거절(요청 미전송) → PENDING + FAILED_DEFINITE, 재시도 횟수는 쓴다(#477)")
+    void attemptCircuitRejectionRecordsDefinite() {
+        PaymentRepository paymentRepository = mock(PaymentRepository.class);
+        PgClient delegate = mock(PgClient.class);
+        when(delegate.cancel(any(PgCancelCommand.class)))
+                .thenThrow(new HttpServerErrorException(HttpStatus.INTERNAL_SERVER_ERROR));
+        ResilientPgClient pg = new ResilientPgClient(delegate);
+        // 최소 3건이 모두 실패하면 pg-cancel 서킷이 열린다
+        for (int i = 0; i < 3; i++) {
+            assertThatThrownBy(() -> pg.cancel(new PgCancelCommand("pk-0", 1_000, "장애", 1, null)))
+                    .isInstanceOf(HttpServerErrorException.class);
+        }
+        ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+        PaymentService realService = new PaymentService(paymentRepository, pg,
+                new PaymentCancelTx(paymentRepository, events), events, new SimpleMeterRegistry());
+        Payment payment = Payment.initiate("ord-8", Money.krw(10_000));
+        payment.startApproval("pk-8");
+        payment.approve("CARD");
+        when(paymentRepository.findFirstByOrderNoAndStatusIn("ord-8", PaymentCancelTx.CANCELABLE))
+                .thenReturn(Optional.of(payment));
+        CompensationTask task = CompensationTask.networkCancel("ord-8", 10_000, "재고 부족");
+        when(repository.findById(1L)).thenReturn(Optional.of(task));
+
+        new CompensationExecutor(repository, realService, meterRegistry).attempt(1L);
+
+        assertThat(task.getStatus()).isEqualTo(CompensationStatus.PENDING);
+        assertThat(task.getRetryCount()).isEqualTo(1);
+        assertThat(task.getLastOutcome()).isEqualTo(CompensationOutcome.FAILED_DEFINITE);
+        assertThat(counter("compensation.processed", "circuit_open")).isEqualTo(1.0);
+        verify(delegate, times(3)).cancel(any(PgCancelCommand.class));   // 거절된 시도는 나가지 않았다
+    }
+
+    @Test
     @DisplayName("catch-all 실패(분류 불가) → lastOutcome 을 단정하지 않는다(null, 미분류)")
     void recordFailureCatchAllLeavesOutcomeNull() {
         CompensationTask task = pendingTask();
@@ -182,6 +218,71 @@ class CompensationExecutorTest {
         assertThat(task.getStatus()).isEqualTo(CompensationStatus.PENDING);
         assertThat(task.getRetryCount()).isEqualTo(1);
         assertThat(task.getLastOutcome()).isNull();
+    }
+
+    /** 취소 시도마다 주어진 코드의 결제 예외를 차례로 던지고, 그만큼 실행한다. */
+    private CompensationTask attempts(String... codes) {
+        CompensationTask task = pendingTask();
+        when(repository.findById(1L)).thenReturn(Optional.of(task));
+        for (String code : codes) {
+            doThrow(new PaymentException(code, code))
+                    .when(paymentService).cancelByOrderNo(anyString(), any(Money.class), anyString());
+            executor.attempt(1L);
+        }
+        return task;
+    }
+
+    @Test
+    @DisplayName("결과 모름 3번 뒤 서킷 거절 2번 → FAILED 이고 OUTCOME_UNKNOWN 유지")
+    void unknownSurvivesLaterCircuitRejections() {
+        CompensationTask task = attempts("CANCEL_OUTCOME_UNKNOWN", "CANCEL_OUTCOME_UNKNOWN",
+                "CANCEL_OUTCOME_UNKNOWN", "CANCEL_CIRCUIT_OPEN", "CANCEL_CIRCUIT_OPEN");
+
+        assertThat(task.getStatus()).isEqualTo(CompensationStatus.FAILED);
+        assertThat(task.getRetryCount()).isEqualTo(5);
+        assertThat(task.getLastOutcome()).isEqualTo(CompensationOutcome.OUTCOME_UNKNOWN);
+        assertThat(task.getLastError()).isEqualTo("CANCEL_CIRCUIT_OPEN");   // 최근 사유는 그대로 남긴다
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"CANCEL_CONNECT_FAILED", "CANCEL_NOT_RETRYABLE", "PAYMENT_UNRESOLVED",
+            "PAYMENT_NOT_FOUND"})
+    @DisplayName("결과 모름 뒤의 실패·보류는 OUTCOME_UNKNOWN 을 덮지 않는다")
+    void unknownSurvivesLaterFailure(String code) {
+        CompensationTask task = attempts("CANCEL_OUTCOME_UNKNOWN", code);
+
+        assertThat(task.getLastOutcome()).isEqualTo(CompensationOutcome.OUTCOME_UNKNOWN);
+    }
+
+    @Test
+    @DisplayName("결과 모름 뒤 재무장하고 분류 불가 실패가 와도 OUTCOME_UNKNOWN 유지")
+    void unknownSurvivesReopenAndCatchAll() {
+        CompensationTask task = attempts("CANCEL_OUTCOME_UNKNOWN");
+
+        task.reopen();
+        assertThat(task.getLastOutcome()).isEqualTo(CompensationOutcome.OUTCOME_UNKNOWN);
+        executor.recordFailure(1L, "분류할 수 없는 오류");
+
+        assertThat(task.getLastOutcome()).isEqualTo(CompensationOutcome.OUTCOME_UNKNOWN);
+    }
+
+    @Test
+    @DisplayName("결과 모름 뒤 취소가 확인되면 SUCCEEDED")
+    void successReplacesUnknown() {
+        CompensationTask task = attempts("CANCEL_OUTCOME_UNKNOWN", "PAYMENT_ALREADY_SETTLED");
+
+        assertThat(task.getStatus()).isEqualTo(CompensationStatus.DONE);
+        assertThat(task.getLastOutcome()).isEqualTo(CompensationOutcome.SUCCEEDED);
+    }
+
+    @Test
+    @DisplayName("처음부터 미전송 실패뿐이면 FAILED_DEFINITE")
+    void onlyUnsentFailuresStayDefinite() {
+        CompensationTask task = attempts("CANCEL_CONNECT_FAILED", "CANCEL_CIRCUIT_OPEN",
+                "CANCEL_CONNECT_FAILED", "CANCEL_CIRCUIT_OPEN", "CANCEL_CIRCUIT_OPEN");
+
+        assertThat(task.getStatus()).isEqualTo(CompensationStatus.FAILED);
+        assertThat(task.getLastOutcome()).isEqualTo(CompensationOutcome.FAILED_DEFINITE);
     }
 
     @Test

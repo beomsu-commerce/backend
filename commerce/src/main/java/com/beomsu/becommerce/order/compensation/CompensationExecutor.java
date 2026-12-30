@@ -51,7 +51,7 @@ public class CompensationExecutor {
      * <b>결제가 미확정</b>(PAYMENT_UNRESOLVED) → 실패가 아니라 보류다 — PENDING 을 유지하고 retryCount 를
      * 올리지 않은 채 다음 시도만 미룬다. <b>결제가 아예 없음</b>(PAYMENT_NOT_FOUND) → 확정하지 않고
      * 운영자에게 넘긴다. PG 전송 실패는 <b>결과의 확정 여부</b>가 다르므로 나눠 기록한다 —
-     * {@code CANCEL_CONNECT_FAILED}(바이트 미전송 → 확정 실패)와 {@code CANCEL_OUTCOME_UNKNOWN}(전송 후
+     * {@code CANCEL_CONNECT_FAILED}·{@code CANCEL_CIRCUIT_OPEN}(바이트 미전송 → 확정 실패)와 {@code CANCEL_OUTCOME_UNKNOWN}(전송 후
      * 응답 미수신 → 결과 미확정). 판별은 payment 모듈이 PG 계층에서 하고 코드로 번역해 넘긴다(모듈 경계상
      * order 가 payment.pg 를 직접 참조할 수 없다). 그 외 예외는 그대로 던져 롤백시키고 호출자가 별도
      * 트랜잭션으로 실패를 기록한다.
@@ -77,6 +77,12 @@ public class CompensationExecutor {
             case "CANCEL_CONNECT_FAILED" -> {
                 // 연결 거부·호스트 미해석 — 요청 바이트가 나가지 않았음이 보장된다. 재시도 대상이되 결과는 확정이다.
                 retryable(task, e, CompensationOutcome.FAILED_DEFINITE, "connect_failed");
+            }
+            case "CANCEL_CIRCUIT_OPEN" -> {
+                // 서킷이 열려 보내지 않았다 — 연결 실패처럼 확정 실패다(#477).
+                // 거절도 재시도 횟수를 쓴다: 여기서 횟수를 아끼면 서킷이 열고 닫히기를 반복하는 장애에서
+                // FAILED(운영 알림)가 늦어진다. 포기 시점을 바꾸는 일은 시간 창 설정(#476, ADR-086)이 맡는다.
+                retryable(task, e, CompensationOutcome.FAILED_DEFINITE, "circuit_open");
             }
             case "CANCEL_OUTCOME_UNKNOWN" -> {
                 // 전송 뒤 응답을 받지 못했다 — 취소가 실제로 나갔을 수 있어 결과를 모른다. 확정 실패로 적지 않는다.

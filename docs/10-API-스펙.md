@@ -252,6 +252,7 @@
 |---|---|
 | 400 | `CANCEL_AMOUNT_EXCEEDED`: 취소 가능 잔액 초과 |
 | 409 | `INVALID_STATE_TRANSITION`: DONE/PARTIAL_CANCELED 외 상태에서 취소 시도 |
+| 503 | `CANCEL_CIRCUIT_OPEN`: PG 취소 서킷이 열려 보내지 않음. 잠시 후 다시 요청 |
 
 ---
 
@@ -291,6 +292,7 @@
 | GET | `/admin/dlq` | DLQ 메시지 조회 |
 | POST | `/admin/dlq/{id}/retry` | DLQ 재처리 |
 | GET | `/admin/compensations?status=MANUAL` | 보상 실패 수동 처리 큐 |
+| POST | `/admin/compensations/{id}/retry` | 보상 태스크 수동 재시도. 응답 `{"id": 1, "retried": true}`의 `retried`는 보상이 끝난(`DONE`) 경우만 `true`. 없는 id, 서킷 거절, 연결 실패, 결과 모름, 결제 미확정은 `false` |
 | GET | `/admin/orders/{orderNo}/narrative` | 이 주문에 무슨 일이 있었는지 한 문단으로. 읽기 전용, 못 만들면 204. 기본은 모델 없는 템플릿(18 문서) |
 | POST | `/admin/orders/{orderNo}/narrative/compare` | 두 서술을 출처를 가린 채 제시(A/B, 순서 무작위). 비교할 게 없으면 204 |
 | POST | `/admin/orders/narrative/compare/{id}` | 선택 `{"choice": "A"\|"B"\|"TIE"}`. 고른 뒤에야 출처 공개 |

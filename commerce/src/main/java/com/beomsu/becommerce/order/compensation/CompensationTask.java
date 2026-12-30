@@ -59,7 +59,10 @@ public class CompensationTask {
     @Column(length = 500)
     private String lastError;
 
-    /** 마지막 시도의 결과 분류 — 취소 성공/확정 실패/결과 미확정/미확정 보류. 기존 행은 null. */
+    /**
+     * 시도 결과 분류 — 취소 성공/확정 실패/결과 미확정/미확정 보류. 기존 행은 null.
+     * 마지막 시도의 값을 적되, {@code OUTCOME_UNKNOWN} 은 성공 전까지 남는다({@link #keepUnknown}).
+     */
     @Enumerated(EnumType.STRING)
     @Column(length = 30)
     private CompensationOutcome lastOutcome;
@@ -121,7 +124,7 @@ public class CompensationTask {
         this.status = CompensationStatus.PENDING;
         this.nextAttemptAt = nextAttempt;
         this.lastError = truncate(reason);
-        this.lastOutcome = CompensationOutcome.SKIPPED_UNRESOLVED;
+        this.lastOutcome = keepUnknown(CompensationOutcome.SKIPPED_UNRESOLVED);
         this.lastAttemptAt = AppClock.now();
         this.updatedAt = AppClock.now();
     }
@@ -145,7 +148,7 @@ public class CompensationTask {
     public void recordFailure(String error, Instant nextAttempt, CompensationOutcome outcome) {
         this.retryCount++;
         this.lastError = truncate(error);
-        this.lastOutcome = outcome;
+        this.lastOutcome = keepUnknown(outcome);
         this.lastAttemptAt = AppClock.now();
         this.updatedAt = AppClock.now();
         if (this.retryCount >= this.maxRetries) {
@@ -171,7 +174,7 @@ public class CompensationTask {
         Instant now = AppClock.now();
         this.retryCount++;
         this.lastError = truncate(error);
-        this.lastOutcome = outcome;
+        this.lastOutcome = keepUnknown(outcome);
         this.lastAttemptAt = now;
         this.updatedAt = now;
         if (!now.isBefore(giveUpAt)) {
@@ -191,7 +194,7 @@ public class CompensationTask {
         this.retryCount = this.maxRetries;
         this.lastError = error;
         this.status = CompensationStatus.FAILED;
-        this.lastOutcome = CompensationOutcome.FAILED_DEFINITE;
+        this.lastOutcome = keepUnknown(CompensationOutcome.FAILED_DEFINITE);
         this.lastAttemptAt = AppClock.now();
         this.updatedAt = AppClock.now();
     }
@@ -211,6 +214,16 @@ public class CompensationTask {
         this.retryCount = 0;
         this.nextAttemptAt = now;
         this.updatedAt = now;
+    }
+
+    /**
+     * 한 번이라도 결과를 모르는 시도가 있었으면 그 분류를 남긴다. 그 요청으로 PG 에서 이미 취소됐을 수 있는데
+     * 뒤의 실패(미전송·보류·분류 불가·재시도 불가)가 덮으면 확정 실패로 읽혀 별도 환불(이중 환불)로 이어진다.
+     * 뒤의 실패는 앞선 요청의 결과를 알려 주지 않는다. 성공 경로({@link #markDone()},
+     * {@link #markDoneWithReason})만 이 값을 바꾼다. 최근 실패 사유는 lastError 에 남는다.
+     */
+    private CompensationOutcome keepUnknown(CompensationOutcome next) {
+        return this.lastOutcome == CompensationOutcome.OUTCOME_UNKNOWN ? this.lastOutcome : next;
     }
 
     private static String truncate(String error) {

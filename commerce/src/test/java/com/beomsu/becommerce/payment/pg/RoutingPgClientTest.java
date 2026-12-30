@@ -1,5 +1,7 @@
 package com.beomsu.becommerce.payment.pg;
 
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -7,6 +9,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class RoutingPgClientTest {
 
@@ -161,5 +164,20 @@ class RoutingPgClientTest {
 
         assertThat(toss.approveCalls.get()).isEqualTo(tossCallsAfterOpen); // TOSS 호출 증가 없음(건너뜀)
         assertThat(nice.approveCalls.get()).isGreaterThan(0);              // NICE가 처리
+    }
+
+    @Test
+    @DisplayName("승인 PG를 모르는 취소에서 모든 서킷이 열려 있으면 서킷 거절로 올린다(#477)")
+    void cancelWithoutHintReportsCircuitRejection() {
+        CircuitBreaker tossCircuit = CircuitBreaker.ofDefaults("toss");
+        CircuitBreaker niceCircuit = CircuitBreaker.ofDefaults("nice");
+        tossCircuit.transitionToOpenState();
+        niceCircuit.transitionToOpenState();
+        RoutingPgClient router = new RoutingPgClient(List.of(
+                new RoutingPgClient.PgRoute("TOSS", new StubPg("TOSS"), 10, tossCircuit),
+                new RoutingPgClient.PgRoute("NICE", new StubPg("NICE"), 5, niceCircuit)));
+
+        assertThatThrownBy(() -> router.cancel(new PgCancelCommand("pk", 1_000, "취소", 1, null)))
+                .isInstanceOf(CallNotPermittedException.class);
     }
 }
