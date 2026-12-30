@@ -3,7 +3,7 @@
 - 상태: 채택. 되채우기 깊이 기본값은 2026-09-26 #344에서 2 → 3
 - 날짜: 2026-09-21
 - 관련: `ItemPoolSource`, `ProductPopularity`, `HomeComposer`, `export_popular.py`, `V63`,
-  [M7c 리포트](../../personalization/docs/runs/20260921-m7c-인기신호와-되채우기/report.md),
+  [M7c 리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260921-m7c-%EC%9D%B8%EA%B8%B0%EC%8B%A0%ED%98%B8%EC%99%80-%EB%90%98%EC%B1%84%EC%9A%B0%EA%B8%B0/report.md),
   [ADR-042](ADR-042-home-composer-boundary.md), 이슈 #198
 
 ## 맥락
@@ -92,7 +92,7 @@ M7 실측이 두 가지를 남겼다.
 ## 깊이 측정 (#344, 2026-09-26)
 
 깊이 1~4와 인기 창 all_time을 M7c와 같은 하네스와 조건(FULL, 6명, 행 상한 5, 항목 상한 8)으로 쟀다.
-조건마다 3회(응답 18개)씩이고 판정 기준은 이슈에 측정 전에 적었다([리포트](../../personalization/docs/runs/20260926-refill-depth/report.md)).
+조건마다 3회(응답 18개)씩이고 판정 기준은 이슈에 측정 전에 적었다([리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260926-refill-depth/report.md)).
 
 | 조건 | 화면 항목(평균, 폭) | 평균 표시 순위(깊이 1 대비) | 인기 행 항목, 행 안 평균 순위 |
 |---|---:|---:|---:|

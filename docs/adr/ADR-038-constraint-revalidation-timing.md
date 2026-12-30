@@ -2,7 +2,7 @@
 
 - 상태: 채택
 - 날짜: 2026-09-21
-- 관련: `ConstraintChecker`, `ConstraintPolicy`, `CheckoutTx`, `personalization/docs/02-experiments.md` E4, [E4 리포트](../../personalization/docs/runs/20260921-e4-제약-재검증/report.md)
+- 관련: `ConstraintChecker`, `ConstraintPolicy`, `CheckoutTx`, `personalization/docs/02-experiments.md` E4, [E4 리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260921-e4-%EC%A0%9C%EC%95%BD-%EC%9E%AC%EA%B2%80%EC%A6%9D/report.md)
 
 ## 맥락
 
@@ -107,7 +107,7 @@
      - 원인은 읽는 양이다. 스냅샷은 풀 전체(105,545행), 출력 확인은 결과 12개다.
      - E4b의 "비용이 같다"는 풀 24개에서만 참이었다.
      - `AFTER_GENERATION`은 실카탈로그에서도 3ms, serving p95 107ms이므로 기본값을 유지한다.
-     - 아래 2번의 "사전 스냅샷 구조가 필요해지는 조건"은 발동하지 않았다([E4c 리포트](../../personalization/docs/runs/20260921-e4c-풀크기와-창/report.md)).
+     - 아래 2번의 "사전 스냅샷 구조가 필요해지는 조건"은 발동하지 않았다([E4c 리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260921-e4c-%ED%92%80%ED%81%AC%EA%B8%B0%EC%99%80-%EC%B0%BD/report.md)).
 2. ~~모델 지연이 길어질 때. 창이 곧 모델 지연이므로 지연이 커지면 미리 읽는 쪽의 손해가 커진다~~
    - 반증됐다(E4c, 2026-09-21).
      - 창을 6.6배(63 → 413ms) 늘려도 `AT_GENERATION_START`의 위반율은 62.08%에서 62.50%(1.007배)로 움직이지 않았다.

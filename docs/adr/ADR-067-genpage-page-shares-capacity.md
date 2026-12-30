@@ -3,7 +3,7 @@
 - 상태: **채택**. `app.recommendation.model.page-capacity=shared`(기본). `model.kind=genpage` 일 때만 뜻이 있다
 - 날짜: 2026-09-25
 - 관련: `GenPageCapacity`, `GenPageModelClient`, `GenPagePageClient`, `RecommendationFacts`,
-  [실측 리포트](../../personalization/docs/runs/20260924-overload-real-model/report.md), [ADR-065](ADR-065-admission-by-observed-throughput.md), [ADR-053](ADR-053-genpage-mini-not-default.md), 이슈 #271
+  [실측 리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260924-overload-real-model/report.md), [ADR-065](ADR-065-admission-by-observed-throughput.md), [ADR-053](ADR-053-genpage-mini-not-default.md), 이슈 #271
 
 ## 맥락
 
@@ -80,7 +80,7 @@
 
 - 2쪽 앱 경로가 요청마다 돌던 count 쿼리를 없애 초당 30건에서 120건까지 받게 됐다
 - 모델이 포화하는 부하를 앱을 거쳐 만들 수 있었다
-- [리포트](../../personalization/docs/runs/20260925-page2-capacity/report.md)
+- [리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260925-page2-capacity/report.md)
 
 | 2쪽 부하(추천 행 150/s) | page-capacity | 추천 행 coverage · p95 · 모델 실패 | 2쪽 모델 행 · p95 |
 |---:|---|---|---|
@@ -94,7 +94,7 @@
 
 ## 모델 분리 재측정 (#342, 2026-09-26)
 
-"다시 볼 조건"의 첫 항목을 도커 CPU 제한(2개)으로 흉내 냈다([리포트](../../personalization/docs/runs/20260926-page2-model-container/report.md)).
+"다시 볼 조건"의 첫 항목을 도커 CPU 제한(2개)으로 흉내 냈다([리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260926-page2-model-container/report.md)).
 
 - 컨테이너 모델은 추천 행 82.5/s · 2쪽 8.9/s 라 부하를 비율로 옮겼다
 - 옮긴 부하는 추천 행 40/s · 2쪽 9 · 18/s 다(측정 전 이슈 댓글)

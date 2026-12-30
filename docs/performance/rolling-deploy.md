@@ -3,7 +3,7 @@
 - [ADR-029](../adr/ADR-029-deployment-unit-vs-service-boundary.md)는 "API 롤링 자체는 재지 않았다.
 - 로컬에는 로드밸런서가 없다"고 적었다.
 - nginx 하나를 앞에 두고 재쟀다.
-- 예측과 판정 기준은 [이슈 #338](https://github.com/dj258255/BE-commerce/issues/338)에 측정 전에 적었다.
+- 예측과 판정 기준은 [이슈 #338](https://github.com/beomsu-commerce/backend/issues/338)에 측정 전에 적었다.
 
 - 두 대를 차례로 재시작만 하면 끊긴다.
   - 두 번 재서 30건(1초) · 281건(9.3초). 둘 다 두 번째 리플리카를 멈춘 순간 시작했고 nginx 가 `no live upstreams` 로 돌려보냈다

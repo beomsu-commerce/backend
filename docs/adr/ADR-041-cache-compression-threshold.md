@@ -3,7 +3,7 @@
 - 상태: 채택
 - 날짜: 2026-09-21
 - 관련: `CacheValueCodec`, `CacheValueCompressor`, `CacheBenchmark`, `ContextStore`,
-  [E6 리포트](../../personalization/docs/runs/20260921-e6-캐시-압축-임계값/report.md), [ADR-035](ADR-035-order-tolerant-context-merge.md)
+  [E6 리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260921-e6-%EC%BA%90%EC%8B%9C-%EC%95%95%EC%B6%95-%EC%9E%84%EA%B3%84%EA%B0%92/report.md), [ADR-035](ADR-035-order-tolerant-context-merge.md)
 
 ## 맥락
 
@@ -81,7 +81,7 @@
 
 ### 5. 동시 요청 아래서도 유지 (관측, #266)
 
-한 스레드로 잰 위 결과를 스레드 1, 8, 32로 다시 쟀다([리포트](../../personalization/docs/runs/20260924-cache-concurrency/report.md)).
+한 스레드로 잰 위 결과를 스레드 1, 8, 32로 다시 쟀다([리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260924-cache-concurrency/report.md)).
 
 - 1KB, 32 스레드
   - 넣고 읽기 p95는 SNAPPY 1.57ms, NONE 1.48ms(1.06배)다.
@@ -96,7 +96,7 @@
 
 ## 구현별 비교 (#346, 2026-09-26)
 
-같은 페이로드(`CacheBenchmark.payload`)로 구현마다 압축과 해제 한 왕복의 스레드 CPU를 쟀다([리포트](../../personalization/docs/runs/20260926-codec-implementation/report.md)).
+같은 페이로드(`CacheBenchmark.payload`)로 구현마다 압축과 해제 한 왕복의 스레드 CPU를 쟀다([리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260926-codec-implementation/report.md)).
 
 | 500KB 왕복 CPU | 단독(데운 캐시) | 단독(식힌 캐시) | 앱 안(ADR과 같은 측정, 원래 · 재측정) |
 |---|---:|---:|---:|

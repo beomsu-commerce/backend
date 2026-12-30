@@ -2,7 +2,7 @@
 
 ADR-044 는 검색 엔진 도입을 지연 축으로만 판정했고 "품질 축(오타·어형·동의어)은 재지 않았다"고 적었다.
 - 이 문서는 그 품질 축을 잰다.
-- 판정 기준과 쿼리셋은 [이슈 #236](https://github.com/dj258255/BE-commerce/issues/236)에 측정 전에 적었다.
+- 판정 기준과 쿼리셋은 [이슈 #236](https://github.com/beomsu-commerce/backend/issues/236)에 측정 전에 적었다.
 - 결정은 [ADR-051](../adr/ADR-051-search-engine-by-quality.md).
 
 ## 무엇을 비교했나

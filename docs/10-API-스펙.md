@@ -681,7 +681,7 @@ userId는 인증 principal에서만 얻는다(경로·본문 입력 없음).
 > 정확성 축에서 셋이 같고, 그 위에서 지연·운영 비용이 낮은 쪽이 기본이다.
 > 순서에 관대한 병합([ADR-035](adr/ADR-035-order-tolerant-context-merge.md)) 뒤 세 전달 방식이 같은 값을 만든다(order 조건 100%).
 > `IN_PROCESS`는 브로커가 필요 없고 e2e p95가 15ms로 `KAFKA`(31ms)보다 빠르다.
-> 대기 정책 없이도 반영률이 99.7%다(측정: [E2-e 리포트](../personalization/docs/runs/20260921-e2e-m2-잔여-재측정/report.md)).
+> 대기 정책 없이도 반영률이 99.7%다(측정: [E2-e 리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260921-e2e-m2-%EC%9E%94%EC%97%AC-%EC%9E%AC%EC%B8%A1%EC%A0%95/report.md)).
 >
 > `KAFKA`를 고르면 `kafka` 프로파일이 필요하다.
 > 브로커가 없으면 발행도 소비도 없어 컨텍스트가 갱신되지 않는다(읽기는 `EMPTY`로 폴백).

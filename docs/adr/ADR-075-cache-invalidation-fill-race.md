@@ -32,7 +32,7 @@
   - VERSION_CHECK: 읽은 버전이 현재 캐시 버전보다 낮으면 write-back 거부
     - 정상 무효화(버전이 오름)를 가정
   - VERSION_CHECK_SAME_VERSION_BUG: 같은 버전 검사를 쓰되 무효화가 버전을 올리지 않고 값만 바꿈(Meta 사고 재현)
-- 판정 기준은 측정 전 [이슈 #428](https://github.com/dj258255/BE-commerce/issues/428)에 기록
+- 판정 기준은 측정 전 [이슈 #428](https://github.com/beomsu-commerce/backend/issues/428)에 기록
 
 ## 실측 결과
 

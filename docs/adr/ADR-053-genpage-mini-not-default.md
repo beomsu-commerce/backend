@@ -4,7 +4,7 @@
 - 날짜: 2026-09-24
 - 관련: `personalization/pipeline/train_genpage.py`, `personalization/serving/genpage_server.py`, `GenPageModelClient`,
   `GenPagePageClient`, `RecommendationFacts#generatePageRows`, `HomeComposer#composeGenerated`,
-  [실측 리포트](../../personalization/docs/runs/hm-genpage-report.md), [ADR-048](ADR-048-als-model-not-adopted.md), [ADR-054](ADR-054-genpage-validation-tuning.md), 이슈 #238
+  [실측 리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/hm-genpage-report.md), [ADR-048](ADR-048-als-model-not-adopted.md), [ADR-054](ADR-054-genpage-validation-tuning.md), 이슈 #238
 
 ## 맥락
 

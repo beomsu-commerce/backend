@@ -10,7 +10,7 @@
   - 구매자가 상품을 탐색하고 주문해 결제·취소·구매확정까지 가는 화면([스토어프론트](docs/28-스토어프론트-설계.md))이 같은 API 위에 있다
   - 개인화 시스템은 같은 저장소의 별도 영역에서 진행한다
 
-[![CI](https://github.com/dj258255/BE-commerce/actions/workflows/ci.yml/badge.svg)](https://github.com/dj258255/BE-commerce/actions/workflows/ci.yml)
+[![CI](https://github.com/beomsu-commerce/backend/actions/workflows/ci.yml/badge.svg)](https://github.com/beomsu-commerce/backend/actions/workflows/ci.yml)
 
 ## 핵심 결과
 
@@ -217,7 +217,7 @@ legend line evt "이벤트"
 
 - 결제 콘솔: `http://localhost:8080/console.html` (주문, 복합결제, 취소, 구매확정, 구독, 월렛, 포인트)
 - 운영 백오피스: `http://localhost:8080/admin.html` (복구, 보상, 대사, 정산, 분쟁, FDS, DLQ)
-- 웹 앱(Next.js): `apps/web`. 개인화 홈·실험 콘솔이고 `npm run dev`로 3000에서 뜬다([README](apps/web/README.md))
+- 웹 앱(Next.js): `apps/web`. 개인화 홈·실험 콘솔이고 `npm run dev`로 3000에서 뜬다([README](https://github.com/beomsu-commerce/web/blob/main/README.md))
 
 ![운영 백오피스의 대사 원인 제안](docs/images/recon-suggestions.jpg)
 
@@ -321,11 +321,11 @@ docker compose --profile monitoring up -d prometheus grafana
 | 알고 싶은 것 | 확인하는 곳 |
 |---|---|
 | 지금 무엇이 열려 있는가 | [`docs/TROUBLESHOOTING-LOG.md`](docs/TROUBLESHOOTING-LOG.md): 열린 것과 닫은 방식을 한 화면에 |
-| 지금 어디까지 왔는가 | [`personalization/ROADMAP.md`](personalization/ROADMAP.md) · [`docs/ROADMAP-TRADEOFFS.md`](docs/ROADMAP-TRADEOFFS.md) |
+| 지금 어디까지 왔는가 | [`personalization/ROADMAP.md`](https://github.com/beomsu-commerce/personalization/blob/main/personalization/ROADMAP.md) · [`docs/ROADMAP-TRADEOFFS.md`](docs/ROADMAP-TRADEOFFS.md) |
 | 무엇을 만들기로 했는가 · 완료 조건 | GitHub Issue (배경 / 할 일 / 검증 / 하지 말 것) |
 | 어느 단위로 나눴는가 | GitHub Milestone (M0~M12) |
 | 무엇을 바꿨는가 · 왜 그렇게 골랐는가 | PR 본문과 [ADR 86편](docs/adr/README.md) |
-| 실제로 무엇을 확인했는가 | [`docs/performance/`](docs/performance/README.md) · [`personalization/docs/runs/`](personalization/docs/runs): 원자료와 재현 명령 |
+| 실제로 무엇을 확인했는가 | [`docs/performance/`](docs/performance/README.md) · [`personalization/docs/runs/`](https://github.com/beomsu-commerce/personalization/tree/main/personalization/docs/runs): 원자료와 재현 명령 |
 | 사용자에게 무엇이 나갔는가 | [`CHANGELOG.md`](CHANGELOG.md) |
 | 무엇을 안 하기로 했는가 | ADR 상태가 `기각`·`미결`인 편들, 각 로드맵의 "하지 않은 것" 절 |
 

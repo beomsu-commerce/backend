@@ -1,7 +1,7 @@
 # 리더가 unclean으로 바뀌면 이미 지급한 레코드는 어떻게 되나 (#549)
 
 - 팔로워를 내려 ISR을 리더 하나로 줄이고 30건을 쓴 뒤 리더를 내렸다. 복제 구성 다섯 가지에서 성공 응답을 받은 쓰기가 몇 건 사라졌는지, 소비자가 어디로 돌아갔는지 셌다
-- 판정 기준과 예측은 [이슈 #549](https://github.com/dj258255/BE-commerce/issues/549)에 측정 전에 적었다
+- 판정 기준과 예측은 [이슈 #549](https://github.com/beomsu-commerce/backend/issues/549)에 측정 전에 적었다
 
 - **unclean 선출을 켜면 성공 응답을 받은 30건이 모두 사라졌다. acks=all이어도 min.insync 1이면 같았다**
 - 살아 있는 소비자는 `auto.offset.reset`과 무관하게 갈라진 지점(20)으로 돌아갔다. none은 `LogTruncationException`에 그 지점을 실어 던졌다

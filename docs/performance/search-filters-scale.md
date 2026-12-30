@@ -4,7 +4,7 @@
 - 100만 건까지는 예산 셋을 모두 지켰다.
 - 필터·패싯은 엔진 안에서 걸어야 한다.
 - 엔진 상위 500개를 받아 DB 에서 거르는 방식은 결과 수를 95.5% 잃었다.
-- 판정 기준은 [이슈 #244](https://github.com/dj258255/BE-commerce/issues/244)에 측정 전에 적었다.
+- 판정 기준은 [이슈 #244](https://github.com/beomsu-commerce/backend/issues/244)에 측정 전에 적었다.
 - 결정은 [ADR-055](../adr/ADR-055-search-filters-in-engine-and-scale-limit.md).
 
 - ADR-051 은 검색어 매칭 품질만 재서 앱 안 Lucene 을 골랐다.
@@ -108,7 +108,7 @@
 ### 한 노드 안에서 샤드를 나누면 (#364, 2026-09-26)
 
 - 같은 도구 · 질의 · 316만 건으로 샤드만 1 · 3 · 6 으로 바꿨다(단일 노드 · 힙 1GB). 도커 VM 메모리(8GB)로는 노드 여럿을 띄우기 어려워 한 노드 안의 분할만 쟀다.
-- 예측과 기준은 [이슈 #364](https://github.com/dj258255/BE-commerce/issues/364)에 측정 전에 적었다.
+- 예측과 기준은 [이슈 #364](https://github.com/beomsu-commerce/backend/issues/364)에 측정 전에 적었다.
 
 | 샤드 | 색인 | 저장 크기 | p50 c1 | p95 c1 | p50 c10 | p95 c10 | p99 c10 |
 |---:|---:|---:|---:|---:|---:|---:|---:|

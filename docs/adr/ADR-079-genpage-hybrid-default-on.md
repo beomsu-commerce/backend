@@ -2,7 +2,7 @@
 
 - 상태: 채택 (Accepted)
 - 날짜: 2026-10-05
-- 관련: [ADR-068](ADR-068-genpage-v2-not-default.md) · [ADR-067](ADR-067-genpage-page-shares-capacity.md) · [ADR-060](ADR-060-genpage-serves-purchases.md) · [백엔드 실험](../../personalization/docs/genpage-v2/BACKEND.md) · 이슈 #467
+- 관련: [ADR-068](ADR-068-genpage-v2-not-default.md) · [ADR-067](ADR-067-genpage-page-shares-capacity.md) · [ADR-060](ADR-060-genpage-serves-purchases.md) · [백엔드 실험](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/genpage-v2/BACKEND.md) · 이슈 #467
 
 ## 맥락
 

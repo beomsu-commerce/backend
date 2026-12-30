@@ -2,7 +2,7 @@
 
 - 상태: 채택
 - 날짜: 2026-09-21
-- 관련: `OverloadGate`, `RecommendationService`, `personalization/docs/02-experiments.md` E3, [E3 리포트](../../personalization/docs/runs/20260921-e3-과부하-degradation/report.md)
+- 관련: `OverloadGate`, `RecommendationService`, `personalization/docs/02-experiments.md` E3, [E3 리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260921-e3-%EA%B3%BC%EB%B6%80%ED%95%98-degradation/report.md)
 
 ## 맥락
 

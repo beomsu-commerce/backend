@@ -179,7 +179,7 @@
 - `StockLockComparisonMySqlTest`와 같은 방법론을 쓴다.
   → 스레드 동시 출발, `SharedContainers`의 실 MySQL과 Redis, 5회 중앙값
 
-판정 기준은 측정 전에 [이슈 #412](https://github.com/dj258255/BE-commerce/issues/412)에 적었다.
+판정 기준은 측정 전에 [이슈 #412](https://github.com/beomsu-commerce/backend/issues/412)에 적었다.
 
 - 조건은 재고 20, 스레드 150이다(고경합, ADR-004 위 실험의 `HIGH_THREADS`와 동일).
 
@@ -255,7 +255,7 @@
 
 측정 조건
 
-- 판정 기준은 측정 전에 [이슈 #472](https://github.com/dj258255/BE-commerce/issues/472)에 적었다.
+- 판정 기준은 측정 전에 [이슈 #472](https://github.com/beomsu-commerce/backend/issues/472)에 적었다.
 - 하네스는 #384의 결제 확정 흉내를 그대로 쓰고 재고를 빼는 방식만 바꿨다.
   → 재고 차감 뒤 같은 트랜잭션에서 주문 상태 변경, 포인트 적립, 이벤트 기록 3건
 - `HotStockStrategiesExperimentTest`, 실 MySQL 8.4 · Redis 7.4, 커넥션 풀 90

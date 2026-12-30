@@ -3,7 +3,7 @@
 - 상태: **채택**(경로). 전체 기본값(`model.kind=stub` · `history-source=activity`)은 그대로다. `history-source=purchases` 이거나 `rec-history` 실험군일 때만 뜻이 있다
 - 날짜: 2026-09-24
 - 관련: `RecommendationFacts.pageHistory`, `RecommendationService.purchaseHistoryForModel`, `HomeComposer.composeNext`,
-  [리포트](../../personalization/docs/runs/20260924-genpage-next-page/report.md), [ADR-060](ADR-060-genpage-serves-purchases.md), [ADR-061](ADR-061-ab-assignment-and-attribution.md), 이슈 #270
+  [리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260924-genpage-next-page/report.md), [ADR-060](ADR-060-genpage-serves-purchases.md), [ADR-061](ADR-061-ab-assignment-and-attribution.md), 이슈 #270
 
 ## 맥락
 

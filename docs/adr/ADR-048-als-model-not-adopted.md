@@ -3,8 +3,8 @@
 - 상태: 기각(모델 미채택)
 - 날짜: 2026-09-23
 - 관련: `ModelClient`, `StubModelClient`, `personalization/pipeline/train_als.py`,
-  [측정 리포트](../../personalization/docs/runs/hm-als-report.md),
-  [기준선](../../personalization/docs/runs/hm-baseline-report.md), 이슈 #217
+  [측정 리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/hm-als-report.md),
+  [기준선](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/hm-baseline-report.md), 이슈 #217
 
 ## 맥락
 

@@ -3,7 +3,7 @@
 - 상태: **채택**. `app.recommendation.policy=ADMISSION`, `app.recommendation.admission-estimate=OBSERVED`
 - 날짜: 2026-09-24
 - 관련: `OverloadGate`, `RecommendationService`, `StubModelClient`,
-  [실측 리포트](../../personalization/docs/runs/20260924-overload-sensitivity/report.md), [ADR-037](ADR-037-overload-admission-policy.md), 이슈 #264
+  [실측 리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260924-overload-sensitivity/report.md), [ADR-037](ADR-037-overload-admission-policy.md), 이슈 #264
 
 ## 맥락
 
@@ -77,7 +77,7 @@
 
 ## 실제 모델 재측정 (#271, 2026-09-25)
 
-"다시 볼 조건"의 첫 항목을 돌렸다([리포트](../../personalization/docs/runs/20260924-overload-real-model/report.md)).
+"다시 볼 조건"의 첫 항목을 돌렸다([리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260924-overload-real-model/report.md)).
 
 - 실제 GenPage `/recommend` 는 이 머신에서 초당 약 1,000건(동시성 4 p95 4.9ms)
   → 추천 행에서는 앱이 모델보다 먼저 포화했다
@@ -97,7 +97,7 @@
 - 조건
   - 모델 스텁의 지연을 10초마다 50ms ↔ 100ms 로 변경(용량 80/s ↔ 40/s)
   - 부하 120/s 에서 창 0.5 · 2 · 8초 측정
-  - [리포트](../../personalization/docs/runs/20260926-admission-window/report.md)
+  - [리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260926-admission-window/report.md)
   - 예측과 판정 기준은 이슈에 측정 전에 적었다
 
 | 창 | 용량 전환 p95 · coverage | 용량 고정 p95 · coverage |

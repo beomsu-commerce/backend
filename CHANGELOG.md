@@ -32,7 +32,7 @@
 
 ### 왜
 
-[ADR-065](docs/adr/ADR-065-admission-by-observed-throughput.md) · [실측](personalization/docs/runs/20260924-overload-sensitivity/report.md)
+[ADR-065](docs/adr/ADR-065-admission-by-observed-throughput.md) · [실측](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260924-overload-sensitivity/report.md)
 ## Unreleased — ES·OpenSearch 검색 순서가 색인 절차에 흔들리지 않는다 (#262)
 
 ### 변경
@@ -75,7 +75,7 @@
 
 ### 왜
 
-[ADR-061](docs/adr/ADR-061-ab-assignment-and-attribution.md) · [검증](personalization/docs/runs/20260924-ab-e2e/report.md)
+[ADR-061](docs/adr/ADR-061-ab-assignment-and-attribution.md) · [검증](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260924-ab-e2e/report.md)
 
 ## Unreleased — GenPage 가 구매 이력을 읽고, 이력을 실제로 받는다 (#254)
 
@@ -88,7 +88,7 @@
 
 ### 왜
 
-[ADR-060](docs/adr/ADR-060-genpage-serves-purchases.md) · [리포트](personalization/docs/runs/hm-genpage-report.md)
+[ADR-060](docs/adr/ADR-060-genpage-serves-purchases.md) · [리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/hm-genpage-report.md)
 ## Unreleased — CDC 커넥터가 떠 있는지와 흐르는지를 감시한다 (#252)
 
 ### 변경
@@ -159,7 +159,7 @@
 
 ### 왜
 
-[ADR-054](docs/adr/ADR-054-genpage-validation-tuning.md) · [리포트](personalization/docs/runs/hm-genpage-report.md)
+[ADR-054](docs/adr/ADR-054-genpage-validation-tuning.md) · [리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/hm-genpage-report.md)
 
 ## Unreleased — 작은 GenPage 모델을 붙인다(기본값 꺼짐) (#238)
 
@@ -172,7 +172,7 @@
 ### 왜 켜지 않았나
 
 MAP@12 0.020937 로 측정 전에 정한 선(0.023354, 마지막 구매 재추천)을 못 넘었다. ALS 의 2.8배다.
-[ADR-053](docs/adr/ADR-053-genpage-mini-not-default.md) · [실측](personalization/docs/runs/hm-genpage-report.md)
+[ADR-053](docs/adr/ADR-053-genpage-mini-not-default.md) · [실측](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/hm-genpage-report.md)
 
 ## Unreleased — 홈을 여러 쪽으로 나눠 만든다 (#237)
 
@@ -651,7 +651,7 @@ ES·OpenSearch 도 쟀고 품질이 같아 운영 비용으로 뺐다.
 - **기본 전달 방식이 `KAFKA`로 되돌아왔다.** E1이 (지연·쓰기 비용·다중 인스턴스만 보고) `IN_PROCESS`를
   골랐는데, **E2가 순서 보존을 재서 뒤집었다** — `IN_PROCESS`는 `@Async` 풀이라 같은 사용자의 이벤트가
   겹쳐 항목을 잃는다(33.3% vs `KAFKA` 100%). 정확성이 편의보다 앞선다.
-  고치는 길(원자적 저장소)은 [#176](https://github.com/dj258255/BE-commerce/issues/176)
+  고치는 길(원자적 저장소)은 [#176](https://github.com/beomsu-commerce/backend/issues/176)
 - 개인화 화면의 **목 요약을 실측으로 교체**하고, 측정하지 않은 실험 다섯을 `측정 전`으로 되돌렸다
   (`personalization/web/fixtures/exp-freshness.json`·`exp-consistency.json`·`experiments.json`)
 
@@ -686,7 +686,7 @@ ES·OpenSearch 도 쟀고 품질이 같아 운영 비용으로 뺐다.
 
 ### 측정 (E3)
 
-[리포트](personalization/docs/runs/20260921-e3-과부하-degradation/report.md) · [ADR-037](docs/adr/ADR-037-overload-admission-policy.md)
+[리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260921-e3-%EA%B3%BC%EB%B6%80%ED%95%98-degradation/report.md) · [ADR-037](docs/adr/ADR-037-overload-admission-policy.md)
 
 | 부하 (모델 용량 80/s) | `ADMISSION` | `BOUNDED` | `UNBOUNDED` |
 |---:|---:|---:|---:|
@@ -721,7 +721,7 @@ ES·OpenSearch 도 쟀고 품질이 같아 운영 비용으로 뺐다.
   **앱의 그릇을 그대로 쓴 도구**라서 앱만 고치면 좋아진 것을 볼 수 없었다. `truncated`는 불일치
   원인에서 **관찰로 내렸다**(목록이 잘리는 것은 이제 정상 동작이다)
 - **정의가 바뀌었으므로 전 조건을 새 도구로 다시 쟀다** — E2 · E2-c · E2-e의 "창 집계 일치율"은
-  목록 길이 기준이고, [E2-f](personalization/docs/runs/20260921-e2f-창집계-재측정/report.md)부터
+  목록 길이 기준이고, [E2-f](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260921-e2f-%EC%B0%BD%EC%A7%91%EA%B3%84-%EC%9E%AC%EC%B8%A1%EC%A0%95/report.md)부터
   유형별 카운터 기준이다. **섞어 놓으면 거짓말이 된다**
 
 ### 검증
@@ -741,8 +741,8 @@ ES·OpenSearch 도 쟀고 품질이 같아 운영 비용으로 뺐다.
   (E2가 항목 유실로 관측). 이제 병합이 스크립트 안에서 끝나므로 **전송 방식과 무관하게** 덮이지 않는다
 - **그것만으로는 부족했다.** 같은 조건 재측정: `order-in-process` **33.3% → 83.3%**(`order-kafka` 100% 유지).
   남은 유실의 원인은 **적용 순서 역전**이고, 그건 원자성이 아니라 순서의 문제다 →
-  [E2-b 리포트](personalization/docs/runs/20260921-e2b-원자화-재측정/report.md) ·
-  후속 [#178](https://github.com/dj258255/BE-commerce/issues/178)
+  [E2-b 리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260921-e2b-%EC%9B%90%EC%9E%90%ED%99%94-%EC%9E%AC%EC%B8%A1%EC%A0%95/report.md) ·
+  후속 [#178](https://github.com/beomsu-commerce/backend/issues/178)
 - **기본 전달 방식은 `KAFKA` 유지.** 근거가 바뀌지 않았다. 원자화는 필요조건이지 충분조건이 아니다
 
 ### 검증
@@ -759,7 +759,7 @@ ES·OpenSearch 도 쟀고 품질이 같아 운영 비용으로 뺐다.
   `max-items`개"가 되어 **도착 순서가 값을 바꾸지 않는다.** 항목이 자기 `seq`를 갖는다
 - **E2의 최대 원인이 사라졌다** — 같은 조건 재측정: `disorder` **0% → 100%**(순서를 일부러 뒤집어
   20명 전원을 갈라지게 했던 조건), `order-in-process` **83.3% → 100%**, `order-kafka` 100% 유지.
-  **순서 보장(사용자별 큐)을 사지 않고 됐다** → [E2-c 리포트](personalization/docs/runs/20260921-e2c-순서관대-재측정/report.md) ·
+  **순서 보장(사용자별 큐)을 사지 않고 됐다** → [E2-c 리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260921-e2c-%EC%88%9C%EC%84%9C%EA%B4%80%EB%8C%80-%EC%9E%AC%EC%B8%A1%EC%A0%95/report.md) ·
   [ADR-035](docs/adr/ADR-035-order-tolerant-context-merge.md)
 - **컨텍스트의 의미가 바뀐다**: "최근 **적용된** 것" → "최근 **일어난** 것". 지나간 시점의 항목이
   뒤늦게 끼어들 수 있고, `max-items` 초과 시 버리는 것도 "가장 먼저 적용된 것" → **"가장 낮은 `seq`"** 로
@@ -793,7 +793,7 @@ ES·OpenSearch 도 쟀고 품질이 같아 운영 비용으로 뺐다.
 - `late` 조건 재측정: `dropped` **70% → 5%**, 남은 5%는 진짜 소비 지연(`behind`)
 - 이 기본값의 이력은 **네 번**이다(E1 → E2 → E2-b/c → E2-e). 매번 측정이 이유를 줬고,
   틀린 판단은 틀렸다고 적었다 — [ADR-034](docs/adr/ADR-034-personalization-context-deployment-unit.md) ·
-  [E2-e 리포트](personalization/docs/runs/20260921-e2e-m2-잔여-재측정/report.md)
+  [E2-e 리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260921-e2e-m2-%EC%9E%94%EC%97%AC-%EC%9E%AC%EC%B8%A1%EC%A0%95/report.md)
 
 ## Unreleased — 위시리스트(찜)
 

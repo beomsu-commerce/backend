@@ -3,7 +3,7 @@
 - 상태: 채택
 - 날짜: 2026-09-21
 - 관련: `GenerationScope`, `StubModelClient`, `OverloadGate`, `RecommendationView`,
-  [E5 리포트](../../personalization/docs/runs/20260921-e5-생성-범위-예산/report.md), [ADR-037](ADR-037-overload-admission-policy.md)
+  [E5 리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260921-e5-%EC%83%9D%EC%84%B1-%EB%B2%94%EC%9C%84-%EC%98%88%EC%82%B0/report.md), [ADR-037](ADR-037-overload-admission-policy.md)
 
 ## 맥락
 
