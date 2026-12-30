@@ -22,6 +22,7 @@ class CancelErrorStatusTest {
             "PAYMENT_UNRESOLVED, 409",
             "PAYMENT_ALREADY_SETTLED, 409",
             "CANCEL_IN_PROGRESS, 409",
+            "PREVIOUS_CANCEL_UNRESOLVED, 409",
             "INVALID_STATE_TRANSITION, 409",
             "DUPLICATE_REQUEST, 409",
             "MAKER_CHECKER_VIOLATION, 403",

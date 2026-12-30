@@ -1,5 +1,6 @@
 package com.beomsu.becommerce.payment.forcecancel;
 
+import com.beomsu.becommerce.order.web.GlobalExceptionHandler;
 import com.beomsu.becommerce.payment.internal.PaymentRepository;
 import com.beomsu.becommerce.payment.PaymentException;
 import com.beomsu.becommerce.payment.internal.Payment;
@@ -90,6 +91,24 @@ class ForceCancelServiceTest {
 
         verify(paymentRepository, never()).findById(anyLong());
         verify(repository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("request: 사유는 문자 수 300까지(이모지는 1자)이고 301자는 400 INVALID_CANCEL_REASON, 저장 안 함")
+    void requestReasonLimit() {
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment()));
+        when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        String emoji = "\uD83D\uDE00".repeat(300);
+
+        service.request(10L, 5_000, emoji, "admin");
+        assertThatThrownBy(() -> service.request(10L, 5_000, emoji + "가", "admin"))
+                .isInstanceOfSatisfying(PaymentException.class, e -> {
+                    assertThat(e.code()).isEqualTo("INVALID_CANCEL_REASON");
+                    assertThat(new GlobalExceptionHandler().handleDomain(e).getStatusCode().value())
+                            .isEqualTo(400);
+                });
+
+        verify(repository, times(1)).save(any());
     }
 
     // ---- reject ----

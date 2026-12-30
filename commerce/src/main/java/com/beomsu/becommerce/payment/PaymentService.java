@@ -292,8 +292,9 @@ public class PaymentService {
         }
         if (applied == PaymentCancelTx.ApplyResult.AMOUNT_DIFFERS) {
             throw new PaymentException("PREVIOUS_CANCEL_UNRESOLVED",
-                    ("결과가 확인되지 않은 앞 취소(카드 %d원)의 응답이 돌아와 이번 취소는 반영하지 않았습니다. "
-                            + "앞 취소를 같은 금액으로 다시 요청하세요.").formatted(result.canceledAmount()));
+                    ("결과가 확인되지 않은 앞 취소의 응답이 돌아와 이번 취소는 반영하지 않았습니다. "
+                            + "앞 취소의 카드 환불분은 %d원입니다. 카드 환불분이 이 금액이 되도록 다시 요청하세요. "
+                            + "포인트나 월렛이 먼저 환불되므로 총액은 이보다 클 수 있습니다.").formatted(result.canceledAmount()));
         }
         if (applied == PaymentCancelTx.ApplyResult.IN_PROGRESS) {
             throw new PaymentException("CANCEL_IN_PROGRESS", "이 결제의 강제취소가 진행 중이라 취소를 반영하지 않았습니다.");

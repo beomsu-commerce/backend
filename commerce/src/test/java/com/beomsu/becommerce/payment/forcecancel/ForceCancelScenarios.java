@@ -386,6 +386,24 @@ abstract class ForceCancelScenarios {
     }
 
     @Test
+    @DisplayName("요청 2가 진행 중일 때 요청 1의 반영하지 못하는 늦은 성공이 와도 요청 2의 진행 표시는 남는다")
+    void lateSuccessThatCannotBeAppliedKeepsNewerMarker() {
+        Order order = paidOrder();
+        long first = request(order, 4_000);
+        var execution = tx.start(first, "checker");
+        tx.recordFailed(first, execution.executionNo(), "거절");
+        long second = request(order, 3_000);
+        tx.start(second, "checker");
+        jdbc.update("update payments set balance_amount = 1000 where order_no = ?", order.orderNo());
+
+        assertThat(tx.applySuccess(first, "late-tx", clock.instant()).applied())
+                .isEqualTo(ForceCancelTx.Applied.CANNOT_APPLY);
+
+        assertThat(statusOf(first)).isEqualTo("OUTCOME_UNKNOWN");
+        assertThat(marker(order)).isEqualTo(second);
+    }
+
+    @Test
     @DisplayName("PG 는 성공했는데 장부 잔액이 모자라면 OUTCOME_UNKNOWN 으로 남기고 반영하지 않는다")
     void successThatCannotBeApplied() {
         Order order = paidOrder();
@@ -419,6 +437,19 @@ abstract class ForceCancelScenarios {
     }
 
     // ---- 고객 취소와의 겹침 ----
+
+    @Test
+    @DisplayName("남은 잔액보다 큰 고객 취소는 CANCEL_AMOUNT_EXCEEDED 이고 PG 로 보내지 않는다")
+    void customerCancelOverBalanceIsNotSent() {
+        Order order = paidOrder();
+        paymentService.cancelByOrderNo(order.orderNo(), Money.krw(4_000), "고객");
+
+        assertCode(() -> paymentService.cancelByOrderNo(order.orderNo(), Money.krw(6_001), "고객"),
+                "CANCEL_AMOUNT_EXCEEDED");
+
+        assertThat(pg().cancelCalls()).hasSize(1);
+        assertRefunded(order, 4_000);
+    }
 
     @Test
     @DisplayName("고객 부분 취소가 PG 에서만 끝난 상태의 강제 취소는 409 이고 PG 합계는 고객 취소 1번")
@@ -768,6 +799,36 @@ abstract class ForceCancelScenarios {
 
         service.resolve(id, "resolver", true, "확인", "screen-" + id, approvedAt.minusSeconds(60));
         assertThat(statusOf(id)).isEqualTo("EXECUTED");
+    }
+
+    @Test
+    @DisplayName("수동 확정의 취소 시각이 미래면 INVALID_RESOLUTION 이고 상태와 장부는 그대로")
+    void resolveRejectsFutureCanceledAt() {
+        Order order = paidOrder();
+        long id = request(order, 4_000);
+        tx.start(id, "checker");
+        clock.advance(AFTER_GRACE);
+
+        assertCode(() -> service.resolve(id, "resolver", true, "확인", "screen-" + id, clock.instant().plusSeconds(1)),
+                "INVALID_RESOLUTION");
+
+        assertThat(statusOf(id)).isEqualTo("EXECUTING");
+        assertThat(balanceOf(order)).isEqualTo(APPROVED);
+        assertThat(marker(order)).isEqualTo(id);
+        assertThat(events.of(order.orderNo())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("요청 사유는 300자까지 저장하고, 301자는 저장 전에 INVALID_CANCEL_REASON 으로 거절한다")
+    void requestReasonLength() {
+        Order order = paidOrder();
+
+        long id = service.request(order.paymentId(), 4_000, "가".repeat(300), "maker").id();
+        assertCode(() -> service.request(order.paymentId(), 4_000, "가".repeat(301), "maker"),
+                "INVALID_CANCEL_REASON");
+
+        assertThat(jdbc.queryForList("select id from force_cancel_requests where payment_id = ?", Long.class,
+                order.paymentId())).containsExactly(id);
     }
 
     @Test

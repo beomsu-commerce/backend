@@ -40,7 +40,7 @@
 | 409 | `DUPLICATE_REQUEST` | 같은 요청이 동시에 들어와 유니크 제약에 부딪힘(예: 찜 동시 추가). 결과는 이미 의도한 대로이므로 다시 조회 |
 | 409 | `CANCEL_IN_PROGRESS` | 같은 주문의 다른 줄 취소(진행 표식 임대 5분)나 같은 결제의 강제 취소가 진행 중이거나, 같은 결제의 다른 고객 취소가 먼저 끝남. 잠시 후 주문을 다시 조회 |
 | 409 | `CANCEL_STATE_MISMATCH` | 취소를 계획한 뒤 결제 잔액이나 환불액이 바뀜. PG에 남은 금액이나 "이미 취소됨" 응답이 장부와 다른 경우 포함. 주문을 다시 조회하고 판단 |
-| 409 | `PREVIOUS_CANCEL_UNRESOLVED` | 결과를 모르는 앞 취소의 응답이 돌아와 이번 취소는 반영하지 않음. 앞 취소를 같은 금액으로 다시 요청(ADR-096) |
+| 409 | `PREVIOUS_CANCEL_UNRESOLVED` | 결과를 모르는 앞 취소의 응답이 돌아와 이번 취소는 반영하지 않음. 카드 환불분이 앞 취소와 같아지는 총액으로 다시 요청(ADR-096) |
 | 409 | `PAYMENT_ALREADY_SETTLED` | 이미 전액 취소된 결제의 취소 |
 | 409 | `CANCEL_NOT_RETRYABLE` | PG가 취소를 거절하기로 확정. 다시 보내도 결과가 같음 |
 | 503 | `CANCEL_CIRCUIT_OPEN` | PG 취소 서킷이 열려 보내지 않음. 잠시 후 다시 요청 |
@@ -263,7 +263,7 @@
 | 409 | `CANCEL_AMOUNT_EXCEEDED`: 취소 가능 잔액 초과 |
 | 409 | `INVALID_STATE_TRANSITION`: DONE/PARTIAL_CANCELED 외 상태에서 취소 시도 |
 | 409 | `CANCEL_IN_PROGRESS`: 같은 결제의 강제 취소가 진행 중이거나 다른 고객 취소가 먼저 끝남 |
-| 409 | `PREVIOUS_CANCEL_UNRESOLVED`: 결과를 모르는 앞 취소의 응답이 재생됨. 앞 취소를 같은 금액으로 다시 요청 |
+| 409 | `PREVIOUS_CANCEL_UNRESOLVED`: 결과를 모르는 앞 취소의 응답이 재생됨. 메시지의 카드 환불분에 먼저 환불되는 포인트와 월렛 잔액을 더한 총액으로 다시 요청 |
 | 409 | `PAYMENT_ALREADY_SETTLED`: 이미 전액 취소된 결제(PG에 보내는 동안 강제 취소가 끝난 경우 포함) |
 | 409 | `CANCEL_NOT_RETRYABLE` / `CANCEL_STATE_MISMATCH`: PG의 확정 거절 / 장부와 PG 불일치 |
 | 503 | `CANCEL_CIRCUIT_OPEN` / `CANCEL_CONNECT_FAILED`: PG에 보내지 않음. 잠시 후 다시 요청 |
@@ -300,7 +300,7 @@
 |---|---|---|
 | GET | `/admin/payments` | 복합 검색(orderNo, paymentKey, 기간, 상태, 금액, 커서 페이지네이션) |
 | GET | `/admin/payments/{id}/timeline` | 결제 타임라인(history + 웹훅 + 대사 결과 통합) |
-| POST | `/admin/payments/{id}/force-cancel` | 강제 취소 요청 `{"cancelAmount": 5000, "reason": "..."}`. 승인 대기(`REQUESTED`)로만 저장하고 PG를 부르지 않음 |
+| POST | `/admin/payments/{id}/force-cancel` | 강제 취소 요청 `{"cancelAmount": 5000, "reason": "..."}`. 승인 대기(`REQUESTED`)로만 저장하고 PG를 부르지 않음. `reason`은 300자까지이고 넘으면 400 `INVALID_CANCEL_REASON` |
 | GET | `/admin/force-cancels?status=REQUESTED` | 강제 취소 요청 목록. `status`를 생략하면 `REQUESTED`. 값은 아래 상태 표 |
 | POST | `/admin/force-cancels/{requestId}/approve` | 승인을 커밋한 뒤 트랜잭션 밖에서 PG 취소 실행. 결과별 상태는 아래 표 |
 | POST | `/admin/force-cancels/{requestId}/resolve` | 조회로 확정하지 못한 요청의 수동 확정. 아래 절 |

@@ -18,6 +18,13 @@ java {
     }
 }
 
+// bootRun 의 현재 폴더는 commerce/ 다. 업로드 폴더의 기본값을 compose · jar 실행과 같은 저장소 루트의 uploads/ 로 맞춘다.
+tasks.named('bootRun') {
+    if (System.getenv('APP_UPLOADS_DIR') == null) {
+        environment 'APP_UPLOADS_DIR', "${projectDir.parentFile}/uploads"
+    }
+}
+
 tasks.withType(JavaCompile).configureEach {
     // 파라미터 이름 보존 — Jackson의 record 역직렬화(멱등 응답 캐시)에 필요
     options.compilerArgs << '-parameters'

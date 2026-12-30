@@ -74,4 +74,17 @@ class FakePgClientCancelSwitchTest {
         assertThat(pg.query("ac-1").status()).isEqualTo(PgPaymentStatus.CANCELED);
         assertThat(registry.get("fake.pg.cancel.after.capture").functionCounter().count()).isZero();
     }
+
+    @Test
+    @DisplayName("같은 멱등키의 취소는 금액을 바꿔 보내도 처음 거래키와 처음 금액을 돌려준다(ADR-096)")
+    void replaysFirstCancelForSameKey() {
+        FakePgClient pg = new FakePgClient();
+        pg.approve(new PgApproveCommand("ac-1", "ord-1", 10_000));
+
+        PgCancelResult first = pg.cancel(new PgCancelCommand("ac-1", 3_000, "부분 취소", 1));
+        PgCancelResult replayed = pg.cancel(new PgCancelCommand("ac-1", 4_000, "부분 취소", 1));
+
+        assertThat(first.canceledAmount()).isEqualTo(3_000L);
+        assertThat(replayed).isEqualTo(first);
+    }
 }

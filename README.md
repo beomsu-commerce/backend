@@ -319,6 +319,8 @@ docker compose up -d
 ./gradlew -p commerce bootRun
 ```
 
+- 상품 이미지는 저장소 루트의 `uploads/`에서 읽는다. [personalization](https://github.com/beomsu-commerce/personalization) 저장소의 이미지를 쓰려면 `APP_UPLOADS_DIR`(`bootRun`, 절대 경로)이나 `UPLOADS_DIR`(compose)에 그 저장소의 `personalization/data/hm/images` 폴더를 지정한다
+
 로컬 데모 계정
 
 | 권한 | 아이디 | 비밀번호 |
