@@ -15,6 +15,22 @@
 | PR | 본문에 `Closes #NN`으로 이슈를 닫는다. CI가 초록이어야 머지한다 |
 | 머지 | 머지 커밋으로 머지한 뒤 브랜치를 지운다(원격·로컬) |
 
+### 이슈·PR 메타 (2026-11-27부터, #504)
+
+- 규칙만 있던 동안 이슈 127개가 마일스톤 없이, 124개가 라벨 없이 쌓였다
+- 빈 이슈는 껐다. 템플릿은 넷이다: 기능 · 결함 · 의사결정·실험 · 정리·구조
+- PR에 마일스톤 · 라벨 · `Closes #번호` 중 하나라도 없으면 `PR 메타 검사`가 실패한다
+- `gh issue create`로 만들 때도 `--milestone`과 `--label`을 붙인다
+- 마일스톤은 주제로 고른다
+  - 열린 마일스톤 중 맞는 것을 고르고 없으면 `M<다음 번호>. <주제>`로 만든다
+  - 주제가 끝나면 닫는다
+- 라벨은 영역 하나 이상과 성격 하나를 붙인다
+
+| 종류 | 라벨 |
+| --- | --- |
+| 영역 | `payment` `catalog` `storefront` `personalization` `data` `ops` `ci` `architecture` `license` |
+| 성격 | `bug` `feature`·`enhancement` `experiment` `decision` `refactor` `chore` `documentation` `testing` |
+
 ### 머지한 브랜치 정리
 
 - 머지한 브랜치는 지운다
@@ -69,7 +85,7 @@ gh pr merge <번호> --merge --delete-branch
 
 ```bash
 export JAVA_HOME=/opt/homebrew/Cellar/openjdk@21/21.0.9/libexec/openjdk.jdk/Contents/Home
-./gradlew -p commerce clean test --console=plain          # 기본 스위트(chaos/integration 태그 제외)
+./gradlew clean test --console=plain                      # commerce + media 기본 스위트(chaos/integration 태그 제외)
 ./gradlew -p commerce/consumer-app build               # 독립 프로젝트
 ```
 
