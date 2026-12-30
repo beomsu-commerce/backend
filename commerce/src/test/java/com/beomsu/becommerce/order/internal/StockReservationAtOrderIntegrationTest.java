@@ -78,7 +78,7 @@ class StockReservationAtOrderIntegrationTest extends StockReservationTestSupport
         long p = product(1);
         String o = order(user(), p);
         assertThat(stock(p)).isZero();
-        jdbc.update("UPDATE orders SET expires_at = NOW(6) - INTERVAL 1 MINUTE WHERE order_no = ?", o);
+        jdbc.update("UPDATE orders SET expires_at = UTC_TIMESTAMP(6) - INTERVAL 1 MINUTE WHERE order_no = ?", o);
 
         orderExpiryService.expireOverdue(Instant.now());
 

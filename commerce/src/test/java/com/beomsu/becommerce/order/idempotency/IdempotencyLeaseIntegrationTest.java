@@ -34,8 +34,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *
  * <p>크래시는 "PROCESSING 행이 남고 처리권 만료 시각이 지난 상태"로 흉내 낸다. 프로세스를 실제로 죽이지
  * 않아도 남는 상태가 같다. 만료는 {@code lease_until} 을 과거로 당겨 만든다(3분을 기다리지 않는다).
- * 시각은 DB 의 {@code NOW(6)} 을 쓴다. 연결({@code serverTimezone=UTC})과 Hibernate({@code time_zone: UTC})가
- * 모두 UTC 라 앱이 쓰는 {@code Instant} 와 같은 기준이다.
+ * 시각은 DB 의 {@code UTC_TIMESTAMP(6)} 을 쓴다. {@code NOW()} 는 세션 시간대를 따르고 연결의
+ * {@code serverTimezone=UTC} 는 세션 시간대를 바꾸지 않아, 서버가 UTC 가 아니면 만료가 미래로 저장된다(#579).
  */
 @Tag("integration")
 @SpringBootTest
@@ -65,7 +65,7 @@ class IdempotencyLeaseIntegrationTest {
 
     private void expireLease(String key) {
         int updated = jdbc.update("""
-                UPDATE idempotency_keys SET lease_until = NOW(6) - INTERVAL 1 SECOND
+                UPDATE idempotency_keys SET lease_until = UTC_TIMESTAMP(6) - INTERVAL 1 SECOND
                  WHERE idempotency_key = ? AND status = 'PROCESSING'
                 """, key);
         assertThat(updated).as("PROCESSING 행이 남아 있어야 크래시를 흉내 낼 수 있다").isEqualTo(1);
@@ -75,7 +75,7 @@ class IdempotencyLeaseIntegrationTest {
         jdbc.update("""
                 INSERT INTO idempotency_keys (idempotency_key, api_path, http_method, request_hash, status,
                                               response_body, created_at, expires_at, lease_until, version)
-                VALUES (?, ?, 'POST', ?, 'PROCESSING', NULL, NOW(6), NOW(6) + INTERVAL 15 DAY,
+                VALUES (?, ?, 'POST', ?, 'PROCESSING', NULL, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) + INTERVAL 15 DAY,
                 """ + leaseUntilExpr + ", 0)", key, PATH, requestHash());
     }
 
@@ -108,7 +108,7 @@ class IdempotencyLeaseIntegrationTest {
     @DisplayName("기준 1: 만료된 PROCESSING 은 같은 키 재요청이 정확히 한 번 다시 실행하고 DONE 을 저장한다")
     void crashedRequestIsTakenOverOnce() {
         String key = "lease-" + UUID.randomUUID();
-        insertProcessing(key, "NOW(6) - INTERVAL 1 SECOND");
+        insertProcessing(key, "UTC_TIMESTAMP(6) - INTERVAL 1 SECOND");
         AtomicInteger calls = new AtomicInteger();
 
         CheckoutResult got = service.execute(key, PATH, "POST", REQUEST, CheckoutResult.class,
@@ -131,7 +131,7 @@ class IdempotencyLeaseIntegrationTest {
     @DisplayName("기준 2: 처리권이 살아 있으면 지금처럼 409, 작업 실행 0번")
     void liveLeaseStillRejects() {
         String key = "lease-" + UUID.randomUUID();
-        insertProcessing(key, "NOW(6) + INTERVAL 3 MINUTE");
+        insertProcessing(key, "UTC_TIMESTAMP(6) + INTERVAL 3 MINUTE");
         AtomicInteger calls = new AtomicInteger();
 
         assertThatThrownBy(() -> service.execute(key, PATH, "POST", REQUEST, CheckoutResult.class,
@@ -147,7 +147,7 @@ class IdempotencyLeaseIntegrationTest {
     @DisplayName("기준 3: 만료 뒤 같은 키 20개 동시 재요청 — 작업 실행 정확히 1번, 나머지 19개는 409")
     void concurrentRetriesTakeOverExactlyOnce() throws Exception {
         String key = "lease-" + UUID.randomUUID();
-        insertProcessing(key, "NOW(6) - INTERVAL 1 SECOND");
+        insertProcessing(key, "UTC_TIMESTAMP(6) - INTERVAL 1 SECOND");
         int clients = 20;
         AtomicInteger calls = new AtomicInteger();
         CountDownLatch start = new CountDownLatch(1);
