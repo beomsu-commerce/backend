@@ -392,6 +392,13 @@ public class ResilientPgClient implements PgClient {
         return guarded.get();
     }
 
+    /** 읽기라 {@link #query(String, String)} 와 같은 서킷 · 재시도를 쓴다. */
+    @Override
+    public PgCancelInquiry lookupCancellation(String paymentKey, String provider) {
+        return Retry.decorateSupplier(queryRetry,
+                () -> queryCircuit.executeSupplier(() -> delegate.lookupCancellation(paymentKey, provider))).get();
+    }
+
     CircuitBreaker approveCircuit() {
         return approveCircuit;
     }

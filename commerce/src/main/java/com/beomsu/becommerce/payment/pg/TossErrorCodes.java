@@ -72,6 +72,25 @@ final class TossErrorCodes {
             "NOT_CANCELABLE_AMOUNT",
             "EXCEED_MAX_REFUND_DUE");                      // 환불 가능 기간 경과
 
+    /**
+     * 취소 API 가 거절을 확정한 코드. 취소에만 쓴다(승인 분류는 그대로).
+     * 에러 코드 문서의 결제 취소 항목과 대조했다(2026-12-30). 뜻이 모호한 {@code ALREADY_REFUNDING_PAYMENT} ·
+     * {@code REFUND_REJECTED}, 시간이 지나면 풀릴 수 있는 한도 · 입금 대기 코드는 결과 모름으로 둔다.
+     */
+    private static final Set<String> CANCEL_REJECTED = Set.of(
+            "EXCEED_CANCEL_AMOUNT_DISCOUNT_AMOUNT",
+            "NOT_ALLOWED_PARTIAL_REFUND",
+            "NOT_CANCELABLE_PAYMENT_FOR_DORMANT_USER",
+            "INVALID_REFUND_ACCOUNT_INFO",
+            "INVALID_REFUND_ACCOUNT_NUMBER",
+            "INVALID_BANK",
+            "FORBIDDEN_BANK_REFUND_REQUEST",
+            "FAILED_CLOSED_ACCOUNT_REFUND");
+
+    static boolean isCancelRejected(String code) {
+        return code != null && CANCEL_REJECTED.contains(code);
+    }
+
     /** 우리 쪽 키·요청이 틀렸다. 승인이 나가지 않았음이 확실하다. */
     private static final Set<String> REQUEST_ERROR = Set.of(
             "UNAUTHORIZED_KEY",

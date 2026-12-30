@@ -108,9 +108,8 @@ public class RoutingPgClient implements PgClient {
         }
 
         if (command.provider() != null) {
-            throw new IllegalStateException(
-                    "승인한 PG가 경로에 없어 취소를 보낼 수 없음: provider=" + command.provider()
-                            + ", paymentKey=" + command.paymentKey());
+            throw new PgRouteUnavailableException(
+                    "승인한 PG가 경로에 없어 취소를 보낼 수 없음: provider=" + command.provider());
         }
 
         // 승인 PG가 안 적힌 옛 결제. 이중화를 켜기 전에 만들어진 것이라 첫 PG가 원 PG다
@@ -151,6 +150,27 @@ public class RoutingPgClient implements PgClient {
         return queryWithoutHint(paymentKey);
     }
 
+    /** {@link #query(String, String)} 와 같은 목적지 규칙. 못 물으면 "알 수 없음"이다. */
+    @Override
+    public PgCancelInquiry lookupCancellation(String paymentKey, String provider) {
+        PgRoute target = routeFor(provider);
+        if (target == null && provider != null) {
+            return PgCancelInquiry.unknown();
+        }
+        for (PgRoute route : target != null ? List.of(target) : routes) {
+            if (route.circuitBreaker().getState() == CircuitBreaker.State.OPEN) {
+                continue;
+            }
+            try {
+                return route.circuitBreaker()
+                        .executeSupplier(() -> route.adapter().lookupCancellation(paymentKey, provider));
+            } catch (PgUnreachableException | CallNotPermittedException e) {
+                log.warn("PG [{}] 취소 조회 요청 미도달: {}", route.name(), e.getClass().getSimpleName());
+            }
+        }
+        return PgCancelInquiry.unknown();
+    }
+
     /** 이름이 같은 경로. 없으면 null */
     private PgRoute routeFor(String provider) {
         if (provider == null) {
@@ -184,7 +204,7 @@ public class RoutingPgClient implements PgClient {
             // 모든 경로를 서킷이 막았다. 단일 PG 구성과 같은 예외로 올려 보상이 확정 실패로 적게 한다(#477).
             throw CallNotPermittedException.createCallNotPermittedException(rejectedBy);
         }
-        throw new IllegalStateException("모든 PG에 취소 요청이 닿지 않음: " + command.paymentKey());
+        throw new PgRouteUnavailableException("모든 PG에 취소 요청이 닿지 않음");
     }
 
     private PgQueryResult queryWithoutHint(String paymentKey) {
