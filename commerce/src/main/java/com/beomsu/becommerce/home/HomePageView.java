@@ -5,7 +5,7 @@ import java.util.List;
 /**
  * 홈 페이지 — <b>행과 항목, 그리고 조립이 무엇을 했는지</b>.
  *
- * <p>계약 모양은 이미 목 fixture(`personalization/web/fixtures/homepage.json`)로 정해져 있었다
+ * <p>계약 모양은 이미 목 fixture(web 저장소 `fixtures/homepage.json`)로 정해져 있었다
  * (`GET /api/v1/personalization/homepage`). 그 모양을 지킨다 — 화면과 스텁이 그 계약 위에 이미 서 있다.
  *
  * <p><b>{@code stats} 를 더한 이유</b>: 조립이 무엇을 <b>버렸는지</b>를 응답이 밝힌다. 중복·품절·미매칭을

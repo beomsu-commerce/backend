@@ -16,7 +16,7 @@ import java.security.Principal;
  * 홈 API — 상점 첫 화면이 부르는 한 엔드포인트.
  *
  * <p><b>경로가 {@code /api/v1/personalization/...} 인 이유</b>: 이 경로는 이미 계약이다 —
- * 목 fixture(`personalization/web/fixtures/homepage.json`)와 Next 앱(web 저장소 `lib/api.ts`)이 그
+ * 목 fixture(web 저장소 `fixtures/homepage.json`)와 Next 앱(web 저장소 `lib/api.ts`)이 그
  * 경로 위에 서 있다. 모듈은 {@code home} 으로 나눴지만 <b>경로를 바꾸면 계약을 바꾸는 것</b>이라
  * 그대로 둔다(모듈 경계와 URL 경로는 다른 것이다).
  *
