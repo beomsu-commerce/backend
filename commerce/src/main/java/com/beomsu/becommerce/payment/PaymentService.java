@@ -269,9 +269,16 @@ public class PaymentService {
      */
     public void cancel(Long paymentId, Money cancelAmount, String reason) {
         PaymentCancelTx.CancelTarget target = cancelTx.resolveById(paymentId, cancelAmount);
-        PgCancelResult result = pgClient.cancel(new PgCancelCommand(
-                target.paymentKey(), cancelAmount.minorUnit(), reason, target.cancelSeq(),
-                target.provider()));
+        PgCancelResult result;
+        try {
+            result = pgClient.cancel(new PgCancelCommand(
+                    target.paymentKey(), cancelAmount.minorUnit(), reason, target.cancelSeq(),
+                    target.provider()));
+        } catch (CallNotPermittedException e) {
+            // 취소 서킷이 열려 PG 로 나가지 않은 호출이다. 번역하지 않으면 강제 취소 승인이 500으로 끝난다(#577).
+            // 타임아웃 · 연결 실패는 HTTP 상태를 정한 뒤 옮긴다(#578).
+            throw new PaymentException("CANCEL_CIRCUIT_OPEN", e.getMessage());
+        }
         cancelTx.apply(target.paymentKey(), target.cancelSeq(), cancelAmount, reason,
                 result.transactionKey());
     }
