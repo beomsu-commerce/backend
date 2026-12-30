@@ -46,7 +46,7 @@ class CancelServiceTest {
                 walletService, stockDeductionService,
                 mock(org.springframework.context.ApplicationEventPublisher.class),
                 new OrderClosure(paymentService, pointService, walletService, mock(StockCheckRepository.class)));
-        service = new CancelService(cancelTx, paymentService);
+        service = new CancelService(cancelTx, paymentService, new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
     }
 
     /** userId 1 소유의 10,000 x 2 = 20,000 짜리 PAID 주문. */
@@ -215,5 +215,38 @@ class CancelServiceTest {
                 .satisfies(e -> assertThat(((OrderException) e).code()).isEqualTo("INVALID_REQUEST"));
 
         verify(orderRepository, never()).findByOrderNo(anyString());
+    }
+
+    @Test
+    @DisplayName("정산이 교착으로 롤백되면 정산만 다시 하고 카드 취소는 한 번이다(#597)")
+    void deadlockRetriesSettleOnly() {
+        Order order = paidOrderOf(100L, 2);
+        when(paymentService.cardBalance(order.getOrderNo())).thenReturn(20_000L);
+        when(orderRepository.saveAndFlush(order))
+                .thenThrow(new org.springframework.dao.CannotAcquireLockException("교착"))
+                .thenReturn(order);
+
+        CancelResult result = service.cancel(order.getOrderNo(), 5_000, "취소", 1L);
+
+        assertThat(result.refundedCard()).isEqualTo(5_000);
+        verify(paymentService, times(1)).cancelByOrderNo(order.getOrderNo(), Money.krw(5_000), "취소");
+    }
+
+    @Test
+    @DisplayName("교착으로 롤백된 사이 다른 취소가 포인트를 돌려줬으면 옛 계획대로 다시 돌려주지 않는다(#597)")
+    void deadlockRetryStopsWhenPointsAreGone() {
+        Order order = paidOrderOf(100L, 2);
+        when(pointService.refundableAmount(order.getOrderNo())).thenReturn(6_000L, 0L);
+        when(paymentService.cardBalance(order.getOrderNo())).thenReturn(14_000L);
+        when(orderRepository.saveAndFlush(order))
+                .thenThrow(new org.springframework.dao.CannotAcquireLockException("교착"))
+                .thenReturn(order);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> service.cancel(order.getOrderNo(), 8_000, "취소", 1L))
+                .satisfies(e -> assertThat(((OrderException) e).code()).isEqualTo("CANCEL_STATE_MISMATCH"));
+
+        verify(paymentService, times(1)).cancelByOrderNo(order.getOrderNo(), Money.krw(2_000), "취소");
+        verify(pointService, org.mockito.Mockito.never()).refund(1L, 6_000, order.getOrderNo());
     }
 }

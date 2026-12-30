@@ -56,11 +56,12 @@ class CouponLineCancelServiceTest {
     }
 
     private CancelResult settle(Order order, CancelTx.Plan plan) {
-        return cancelTx.settle(order.getOrderNo(), plan, cancelTx.version(order.getOrderNo()));
+        return cancelTx.settle(order.getOrderNo(), plan);
     }
 
     private CancelService service(String policy) {
-        return new CancelService(cancelTx, paymentService, policy);
+        return new CancelService(cancelTx, paymentService,
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry(), policy);
     }
 
     private Order paidCouponOrder() {

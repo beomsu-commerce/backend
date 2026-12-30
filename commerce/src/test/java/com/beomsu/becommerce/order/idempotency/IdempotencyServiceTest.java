@@ -154,7 +154,7 @@ class IdempotencyServiceTest {
             return cached();
         };
 
-        CheckoutResult result = service.execute(KEY, PATH, "POST", REQUEST, CheckoutResult.class, action);
+        CheckoutResult result = service.executeRetryingDeadlock(KEY, PATH, "POST", REQUEST, CheckoutResult.class, action);
 
         assertThat(calls.get()).isEqualTo(3);
         assertThat(result.paymentStatus()).isEqualTo(PaymentStatus.DONE);
@@ -175,13 +175,31 @@ class IdempotencyServiceTest {
             throw new CannotAcquireLockException("Deadlock found when trying to get lock");
         };
 
-        assertThatThrownBy(() -> service.execute(KEY, PATH, "POST", REQUEST, CheckoutResult.class, action))
+        assertThatThrownBy(() -> service.executeRetryingDeadlock(KEY, PATH, "POST", REQUEST, CheckoutResult.class, action))
                 .isInstanceOf(CannotAcquireLockException.class);
 
         assertThat(calls.get()).isEqualTo(3);
         assertThat(retryCount()).isEqualTo(2.0);          // 마지막 시도 전까지만 카운트
         verify(repository).delete(any(IdempotencyRecord.class));
         verify(repository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("execute 는 데드락이어도 작업을 다시 돌리지 않는다. 취소처럼 트랜잭션이 여럿인 작업이 두 번 실행되지 않는다(#597)")
+    void executeDoesNotRerunOnDeadlock() {
+        AtomicInteger calls = new AtomicInteger();
+        when(repository.findByIdempotencyKeyAndApiPathAndHttpMethod(KEY, PATH, "POST"))
+                .thenReturn(Optional.empty());
+        when(repository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThatThrownBy(() -> service.execute(KEY, PATH, "POST", REQUEST, CheckoutResult.class, () -> {
+            calls.incrementAndGet();
+            throw new CannotAcquireLockException("Deadlock found when trying to get lock");
+        })).isInstanceOf(CannotAcquireLockException.class);
+
+        assertThat(calls.get()).isEqualTo(1);
+        assertThat(retryCount()).isZero();
+        verify(repository).delete(any(IdempotencyRecord.class));
     }
 
     @Test

@@ -21,7 +21,6 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -399,18 +398,38 @@ abstract class OrderAfterForceCancelScenarios {
     }
 
     @Test
-    @DisplayName("정산 사이에 다른 고객 취소가 커밋하면 환불 전에 버전 충돌로 거절")
-    void overlappingCustomerSettleStillConflicts() {
+    @DisplayName("같은 잔액으로 계획한 다른 고객 취소가 먼저 끝나면 포인트를 또 돌려주지 않고 거절")
+    void overlappingCustomerSettleDoesNotRefundTwice() {
         Paid p = paid(4_000, 6_000);
         CancelTx.Plan first = cancelTx.plan(p.orderNo(), 4_000, p.userId());
         CancelTx.Plan second = cancelTx.plan(p.orderNo(), 4_000, p.userId());
-        long version = cancelTx.version(p.orderNo());
         settle(p, first);
 
-        assertThatThrownBy(() -> cancelTx.settle(p.orderNo(), second, version))
-                .isInstanceOf(ObjectOptimisticLockingFailureException.class);
+        assertThatThrownBy(() -> cancelTx.settle(p.orderNo(), second))
+                .satisfies(e -> assertThat(((OrderException) e).code()).isEqualTo("CANCEL_STATE_MISMATCH"));
 
         assertThat(pointService.refundableAmount(p.orderNo())).isEqualTo(2_000);
+    }
+
+    @Test
+    @DisplayName("동시: 카드 환불이 끝난 고객 취소 둘의 정산은 줄을 서서 둘 다 끝남")
+    void overlappingSettlesBothFinish() throws Exception {
+        Paid p = paid(10_000, 0);
+        CancelTx.Plan first = cancelTx.plan(p.orderNo(), 3_000, p.userId());
+        paymentService.cancelByOrderNo(p.orderNo(), Money.krw(3_000), "변심");
+        CancelTx.Plan second = cancelTx.plan(p.orderNo(), 2_000, p.userId());
+        paymentService.cancelByOrderNo(p.orderNo(), Money.krw(2_000), "변심");
+        Gate gate = new Gate();
+
+        CompletableFuture<Void> held = holdSettle(p, first, gate);
+        CompletableFuture<Void> waiting = async(() -> settle(p, second));
+        assertBlocked(waiting);
+        gate.release.countDown();
+        done(held);
+        done(waiting);
+
+        assertThat(reversed(p)).isEqualTo(50);
+        assertThat(status(p)).isEqualTo("PAID");
     }
 
     // ---- 재고 확인 ----
@@ -775,13 +794,12 @@ abstract class OrderAfterForceCancelScenarios {
     }
 
     CancelResult settle(Paid p, CancelTx.Plan plan) {
-        return cancelTx.settle(p.orderNo(), plan, cancelTx.version(p.orderNo()));
+        return cancelTx.settle(p.orderNo(), plan);
     }
 
     private CompletableFuture<Void> holdSettle(Paid p, CancelTx.Plan plan, Gate gate) {
-        long version = cancelTx.version(p.orderNo());
         CompletableFuture<Void> settle = async(() -> transaction.executeWithoutResult(s -> {
-            cancelTx.settle(p.orderNo(), plan, version);
+            cancelTx.settle(p.orderNo(), plan);
             gate.hold();
         }));
         await(gate.entered);

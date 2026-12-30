@@ -206,6 +206,7 @@ USER_PASSWORD=user-local-only k6 run k6/checkout-load.js
 - 타임아웃은 결과 미상(UNKNOWN)이지만 데드락은 전체 롤백이 확정된 실패라 재실행이 안전하다.
 - 재실측: 5xx 0.00%(이번 런은 데드락 자체가 확률적으로 0건이고, 재시도는 단위 테스트 3종으로 검증된 안전망이다), `idempotency.deadlock.retry`
 - 카운터로 발동을 관측한다.
+- 그 뒤 취소는 통째 재실행에서 뺐다(#597). 취소는 트랜잭션이 여럿이라 전체 롤백이 아니고, 다시 돌면 두 번 환불했다. 롤백된 단계만 다시 하고 `cancel.deadlock.retry`로 센다.
 
 재현:
 ```bash

@@ -9,7 +9,6 @@ import com.beomsu.becommerce.payment.PaymentService;
 import com.beomsu.becommerce.point.PointService;
 import com.beomsu.becommerce.wallet.WalletService;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,14 +44,6 @@ class CancelTx {
         this.stockDeductionService = stockDeductionService;
         this.events = events;
         this.closure = closure;
-    }
-
-    /** 정산에 들어가기 직전의 주문 버전. {@link #settle} 이 그사이 다른 고객 취소가 커밋했는지 가린다. */
-    @Transactional(readOnly = true)
-    public long version(String orderNo) {
-        return orderRepository.findByOrderNo(orderNo)
-                .orElseThrow(() -> OrderException.orderNotFound(orderNo))
-                .getVersion();
     }
 
     /**
@@ -147,30 +138,30 @@ class CancelTx {
     }
 
     /**
-     * Phase 3 — 정산(짧은 tx). 카드 취소가 끝난 뒤 내부 자원을 되돌린다. 포인트·월렛 환불과 적립 회수는
-     * orderNo 멱등이라, Phase 2와 3 사이에서 앱이 죽어 재시도로 다시 들어와도 이중 환불되지 않는다.
+     * Phase 3 — 정산(짧은 tx). 카드 취소가 끝난 뒤 내부 자원을 되돌린다. 포인트·월렛 환불은 멱등이 아니다.
+     * 커밋된 정산을 다시 부르지 않는다. 교착으로 롤백된 정산은 같은 계획으로 다시 불러도 된다.
      *
-     * <p>첫 읽기로 주문을 잠근다(ADR-097). 카드 환불이 끝난 뒤라 강제 취소 반영과 겹쳐 버전 충돌로 지면 되살릴
-     * 길이 없다. 대신 잠금을 기다린 쪽도 최신 버전을 읽으므로, 다른 고객 취소와의 겹침은 {@code versionAtEntry}
-     * 와 비교해 거절한다. 강제 취소 반영은 주문을 닫을 때만 버전을 올리고, 그때는 돌려줄 포인트 · 월렛이 없다.
+     * <p>첫 읽기로 주문을 잠근다(ADR-097). 카드 환불이 끝난 뒤라 버전 충돌로 지면 되살릴 길이 없다. 기다린 뒤에는
+     * 앞 정산이 커밋한 값을 읽으므로, 겹친 취소의 이중 환불은 아래 잔액 확인이 막는다.
      */
     @Transactional
-    public CancelResult settle(String orderNo, Plan plan, long versionAtEntry) {
+    public CancelResult settle(String orderNo, Plan plan) {
         Order order = orderRepository.findByOrderNoForUpdate(orderNo)
                 .orElseThrow(() -> OrderException.orderNotFound(orderNo));
         RefundAllocation alloc = plan.alloc();
-        if (order.getVersion() != versionAtEntry && (order.getStatus() != OrderStatus.CANCELED
-                || alloc.fromPoint() > 0 || alloc.fromWallet() > 0)) {
-            throw new ObjectOptimisticLockingFailureException(Order.class, orderNo);
-        }
 
-        // 환불·상태 변경보다 <b>먼저</b> Order 버전을 올려 직렬화한다 — 모든 취소 유형에 건다. 부분취소는
-        // 상태를 바꾸지 않아 저장이 없고, 전액취소도 지금까지는 상태 전이 저장이 환불 <b>뒤</b>여서, 같은
-        // 주문의 동시 취소가 겹치면 환불(비멱등)이 먼저 나간 뒤에야 충돌이 드러났다. 앞에서 flush 하면
-        // 낙관 충돌이 환불 실행 전에 서고, 늦게 커밋하는 쪽은 환불째 롤백된다. 전액취소의 아래 상태 전이
-        // 저장은 그대로 두어 flush 가 두 번이어도 무방하다.
+        // 정산마다 Order 버전을 올린다. 잠그지 않고 주문을 고치는 다른 경로가 옛 상태로 덮어쓰지 못한다.
         order.markCancelAttempted();
         orderRepository.saveAndFlush(order);
+
+        // 계획한 뒤 다른 취소의 정산이 먼저 끝났을 수 있다. 그 취소가 같은 포인트나 월렛을
+        // 돌려줬으면 옛 계획대로 또 돌려주지 않는다. 환불 메서드에는 상한이 없다(#597).
+        if (pointService.refundableAmount(orderNo) < alloc.fromPoint()
+                || walletService.refundableAmount(orderNo) < alloc.fromWallet()) {
+            throw new OrderException("CANCEL_STATE_MISMATCH", alloc.fromCard() > 0
+                    ? "같은 주문의 다른 취소와 겹쳐 취소를 마무리하지 못했습니다. 고객센터에 문의해 주세요."
+                    : "같은 주문의 다른 취소가 먼저 끝났습니다. 주문을 다시 조회해 주세요.");
+        }
 
         // 줄 취소를 환불보다 먼저 반영한다. 이미 취소된 줄이면 여기서 멈춰 환불(비멱등)이 두 번 나가지 않는다.
         OrderItem canceledLine = null;
