@@ -204,6 +204,28 @@ tests:
               summary: "결제 정합성 불변식 위반: APPROVED_WITHOUT_LEDGER"
               description: "APPROVED_WITHOUT_LEDGER 위반이 10분 넘게 남아 있습니다. /api/v1/admin/integrity?samples=5 로 주문 번호를 확인하세요."
 
+  # 재고 확인 지연은 warning 하나만 울리고 critical 정합성 경보에는 들지 않는다(ADR-097).
+  - interval: 1m
+    input_series:
+      - series: 'integrity_violations{invariant="STOCK_CHECK_OVERDUE"}'
+        values: '0 1x15'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: StockCheckOverdue
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: StockCheckOverdue
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              domain: order
+            exp_annotations:
+              summary: "재고 확인이 24시간 넘게 남음"
+              description: "재고를 되돌리지 않고 닫은 주문이 확인을 기다립니다. /api/v1/admin/stock-checks 를 보고 결정하세요."
+      - eval_time: 12m
+        alertname: PaymentIntegrityViolation
+        exp_alerts: []
+
   # ── CDC 커넥터(#252) ─────────────────────────────────────────────
   # 태스크가 멈추면 1분 뒤 울린다.
   - interval: 30s

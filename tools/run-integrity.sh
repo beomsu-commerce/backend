@@ -157,5 +157,7 @@ inject STOCK_NEGATIVE "UPDATE stock SET quantity = -1 WHERE product_id = $PRODUC
 o=$(paid 5)
 inject UNKNOWN_OVER_10_MINUTES "INSERT INTO payments (order_no, payment_key, amount, balance_amount, status, requested_at, version, cancel_count, recovery_attempts, installment_months, pg_provider)
   VALUES ('$o', 'inject-unknown', 10000, 10000, 'UNKNOWN', DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 11 MINUTE), 0, 0, 0, 0, 'FAKE')"
+inject STOCK_CHECK_OVERDUE "INSERT INTO stock_checks (order_no, status, created_at)
+  VALUES ('inject-stock-check', 'PENDING', DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 25 HOUR))"
 
 python3 tools/integrity_eval.py "$OUT" | tee "$OUT/report.md"
