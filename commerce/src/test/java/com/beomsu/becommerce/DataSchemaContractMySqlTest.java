@@ -47,7 +47,8 @@ class DataSchemaContractMySqlTest {
             "sellers", Set.of("representative_name", "payout_account", "representative_birth_date"),
             "products", Set.of("description", "image_url", "featured",
                     "subcategory_code", "product_type", "colour_code", "colour_name"),
-            "payments", Set.of("card_fingerprint", "recovery_attempts", "recovery_next_at"),
+            "payments", Set.of("card_fingerprint", "recovery_attempts", "recovery_next_at",
+                    "active_force_cancel_id", "force_cancel_count"),
             "settlements", Set.of("payout_hold_reason", "payout_instruction_reference", "payout_reconciled_at")
     );
 
