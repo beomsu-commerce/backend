@@ -276,7 +276,7 @@ public class CancelService {
             return answer(row, ref);
         }
         // PG 가 취소했다고 답했던 것은 「환불됨, 처리 중」이다
-        if (CancelNotRecordedException.CODE.equals(row.getUnknownReason())) {
+        if (row.refundConfirmed()) {
             throw new CancelPendingException(false);
         }
         throw checking();

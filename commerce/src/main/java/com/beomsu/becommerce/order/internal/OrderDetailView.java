@@ -25,7 +25,7 @@ public record OrderDetailView(String orderNo, String status, long totalAmount,
 
         static LastCancel of(CustomerCancel cancel) {
             String status = switch (cancel.getStatus()) {
-                case SENDING, OUTCOME_UNKNOWN -> "CHECKING";
+                case SENDING, OUTCOME_UNKNOWN -> cancel.refundConfirmed() ? "PROCESSING" : "CHECKING";
                 case NOT_CANCELED -> "NOT_REFUNDED";
                 case SETTLING -> "PROCESSING";
                 case SETTLED -> "COMPLETED";

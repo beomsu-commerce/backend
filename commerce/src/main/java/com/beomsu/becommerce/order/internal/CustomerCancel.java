@@ -1,5 +1,6 @@
 package com.beomsu.becommerce.order.internal;
 
+import com.beomsu.becommerce.payment.CancelNotRecordedException;
 import com.beomsu.becommerce.shared.AppClock;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -199,6 +200,11 @@ public class CustomerCancel {
         this.lastError = unknownReason;
         this.retryCount = 0;
         this.nextRetryAt = AppClock.now().plus(FIRST_RETRY_AFTER);
+    }
+
+    /** 장부에는 아직 없지만 PG 가 이 취소의 금액을 환불했다고 답했다. 고객에게 「확인 중」으로 답하지 않는다. */
+    boolean refundConfirmed() {
+        return CancelNotRecordedException.CODE.equals(unknownReason);
     }
 
     void pgTransactionKey(String transactionKey) {

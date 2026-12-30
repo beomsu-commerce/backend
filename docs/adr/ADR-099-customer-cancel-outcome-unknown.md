@@ -152,9 +152,9 @@ PG가 넓게 장애여서 행이 쌓여도 조회가 PG를 더 누르지 않게 
 
 | `lastCancel.status` | 행 |
 |---|---|
-| `CHECKING` | `SENDING`, `OUTCOME_UNKNOWN` |
+| `CHECKING` | `SENDING`, `OUTCOME_UNKNOWN`. 장부 반영만 실패한 행은 `PROCESSING` |
 | `NOT_REFUNDED` | `NOT_CANCELED` |
-| `PROCESSING` | `SETTLING`. 카드 환불은 확정 |
+| `PROCESSING` | `SETTLING`, 장부 반영만 실패한 `OUTCOME_UNKNOWN`. 카드 환불은 확정이고 202와 같은 뜻 |
 | `COMPLETED` | `SETTLED` |
 | `CONTACT_SUPPORT` | `CLOSED_BY_OPERATOR` |
 

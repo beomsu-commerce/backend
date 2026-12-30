@@ -888,7 +888,7 @@ abstract class CustomerCancelSettlementScenarios {
         assertThat(column(p, "pg_transaction_key")).containsExactly(pg().cancels(paymentKey(p.orderNo())).get(0)
                 .transactionKey());
         assertThat(ledgerRefunded(p.orderNo())).isZero();
-        assertThat(lastCancel(p)).as("장부에 반영하기 전").isEqualTo("CHECKING");
+        assertThat(lastCancel(p)).as("환불은 확정이고 장부 반영만 남음. 202 와 같은 뜻").isEqualTo("PROCESSING");
         assertThat(adminService.list(CustomerCancelStatus.OUTCOME_UNKNOWN, PageRequest.of(0, 1000)).getContent())
                 .anyMatch(v -> v.orderNo().equals(p.orderNo()));
         // 조회가 안 돼도 「환불됨, 처리 중」으로 답한다
