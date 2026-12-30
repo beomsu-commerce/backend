@@ -3,6 +3,7 @@ package com.beomsu.becommerce.shared;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.concurrent.atomic.AtomicInteger;
@@ -38,6 +39,39 @@ class DeadlockRetryTest {
         assertThatThrownBy(() -> failing(3)).isInstanceOf(CannotAcquireLockException.class);
         assertThat(calls).hasValue(3);
         assertThat(retries).hasValue(2);
+    }
+
+    @Test
+    @DisplayName("기본 범위는 잠금 대기 초과를 다시 하지 않는다")
+    void defaultDoesNotRetryLockWaitTimeout() {
+        AtomicInteger attempts = new AtomicInteger();
+
+        assertThatThrownBy(() -> DeadlockRetry.run(() -> {
+            attempts.incrementAndGet();
+            throw new PessimisticLockingFailureException("1205");
+        }, retries::incrementAndGet)).isInstanceOf(PessimisticLockingFailureException.class);
+
+        assertThat(attempts).hasValue(1);
+        assertThat(retries).hasValue(0);
+    }
+
+    @Test
+    @DisplayName("부르는 쪽이 고른 실패는 다시 하고, 고르지 않은 실패는 던진다")
+    void retriesWhatTheCallerChose() {
+        AtomicInteger attempts = new AtomicInteger();
+
+        assertThat(DeadlockRetry.run(() -> {
+            if (attempts.incrementAndGet() == 1) {
+                throw new PessimisticLockingFailureException("1205");
+            }
+            return "ok";
+        }, e -> e instanceof PessimisticLockingFailureException, retries::incrementAndGet)).isEqualTo("ok");
+        assertThatThrownBy(() -> DeadlockRetry.run(() -> {
+            throw new IllegalStateException("다른 실패");
+        }, e -> e instanceof PessimisticLockingFailureException, retries::incrementAndGet))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(retries).hasValue(1);
     }
 
     @Test
