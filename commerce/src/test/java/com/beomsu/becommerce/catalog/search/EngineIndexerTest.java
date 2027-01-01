@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -14,9 +15,13 @@ import java.util.List;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
 /**
  * CDC 색인기(#246)의 계약. 둘 다 실측에서 드러난 결함이다.
@@ -74,6 +79,39 @@ class EngineIndexerTest {
         }
         assertThat(registry.counter("catalog.search.indexer.rejected").count()).isEqualTo(1.0);
         assertThatThrownBy(() -> indexer.on(change(7))).isInstanceOf(IllegalStateException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {401, 403, 404, 408, 429, 500})
+    @DisplayName("문서와 상관없는 항목 실패는 버리지 않고 던진다")
+    void itemFailureUnrelatedToTheDocumentThrows(int status) {
+        server.expect(requestTo("http://es/_bulk")).andRespond(withSuccess(
+                "{\"errors\":true,\"items\":[{\"index\":{\"_id\":\"7\",\"status\":" + status + "}}]}",
+                MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> indexer.on(change(7))).isInstanceOf(IllegalStateException.class);
+        assertThat(registry.counter("catalog.search.indexer.rejected").count()).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {401, 403, 404, 429, 503})
+    @DisplayName("요청 전체의 실패가 문서 탓이 아니면 나눠 보내지 않고 던진다")
+    void requestFailureUnrelatedToTheDocumentThrows(int status) {
+        server.expect(requestTo("http://es/_bulk")).andRespond(withStatus(HttpStatusCode.valueOf(status)));
+
+        assertThatThrownBy(() -> indexer.on(change(7))).isInstanceOf(RestClientException.class);
+        server.verify();
+        assertThat(registry.counter("catalog.search.indexer.rejected").count()).isZero();
+    }
+
+    @Test
+    @DisplayName("200 이어도 본문이 비었거나 읽지 못하면 반영한 것으로 치지 않는다")
+    void unreadableAnswerThrows() {
+        server.expect(requestTo("http://es/_bulk")).andRespond(withSuccess("", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://es/_bulk")).andRespond(withSuccess("<html>", MediaType.TEXT_HTML));
+
+        assertThatThrownBy(() -> indexer.on(change(7))).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> indexer.on(change(7))).isInstanceOf(RestClientException.class);
     }
 
     private static byte[] expectedBody() throws Exception {
