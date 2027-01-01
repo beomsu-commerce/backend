@@ -14,7 +14,7 @@
 
 ## 환경
 
-- 커밋: `0850098377cbd526766defa20e0146e0958cc495`
+- 커밋: `0850098377cbd526766defa20e0146e0958cc495`. 두 번째 실행은 `0492c233adb7cef390305b75df001692510d8d71`(실험 코드는 같음)
 - 장비: GitHub Actions `ubuntu-latest`, AMD EPYC 7763, 논리 CPU 4개, 메모리 15.6GiB, MySQL 8.4.11
 - 프로필: 기본(MySQL만)에 [compose.experiments.yaml](../../../compose/compose.experiments.yaml)을 덮어씀
 - doctor.sh 출력: [doctor.txt](results/2027-01-01-actions/doctor.txt)
@@ -52,8 +52,10 @@ scripts/doctor.sh
 
 - 정답(`internal_records` seq 0의 합): 20,679,890,900원
 - 판정: 가설 맞음(4.93배, 기준 4~6배). 원인 확인됨(차이 0원). 미리 집계한 쿼리의 오차 0원
+- 두 번째 실행에서 판정과 시간이 아닌 값이 모두 같음(저장 공간 통계와 실행 계획의 추정치 제외)
+- 두 번째 실행의 시간 중앙값: 조인 뒤 합산 2,253ms, 미리 집계 2,269ms, `SUM(DISTINCT)` 2,365ms
 
-원자료: [result.md](results/2027-01-01-actions/result.md), [result.json](results/2027-01-01-actions/result.json), [실행 기록](https://github.com/beomsu-commerce/backend/actions/runs/53157668736)
+원자료: [result.md](results/2027-01-01-actions/result.md), [result.json](results/2027-01-01-actions/result.json), [실행 기록](https://github.com/beomsu-commerce/backend/actions/runs/53157668736). 두 번째 실행은 [result.md](results/2027-01-01-actions-2/result.md), [result.json](results/2027-01-01-actions-2/result.json), [실행 기록](https://github.com/beomsu-commerce/backend/actions/runs/53159286563)
 
 ## 장애가 실제로 주입됐다는 증거
 
@@ -72,13 +74,14 @@ scripts/doctor.sh
 ## 고친 방법과 비용
 
 - 상품 줄과 상태 이력을 각각 주문과 결제 단위로 먼저 줄인 뒤 붙임
-- 이 데이터에서는 시간이 더 들지 않음. 중앙값은 2,196ms에서 2,081ms로 5% 짧음
+- 시간은 비슷한 수준. 첫 실행에서는 5% 짧고 두 번째 실행에서는 1% 길어 어느 쪽이 빠른지 말할 수 없음
+- 쿼리를 섞지 않고 종류별로 10번씩 이어 재서, 실행 순서의 영향도 가르지 못함
 - 실행 계획에서 두 쿼리 모두 주문과 결제를 20만 번 찾는 구간이 절반 안팎을 차지함. 고친 쿼리는 임시 표 둘을 만드는 대신 늘어난 행을 훑지 않음
 - 합계만 필요하면 `order_items`와 `payment_history`를 붙이지 않는 쿼리가 더 단순함. 이 실험은 두 표의 열도 함께 써야 하는 경우를 가정함
 
 ## 범위와 한계
 
-- GitHub Actions 표준 러너 한 대의 값. 노트북이나 운영 DB의 값으로 읽지 않음
+- GitHub Actions 표준 러너에서 두 번 잰 값. 실행마다 CPU 모델이 다를 수 있음. 노트북이나 운영 DB의 값으로 읽지 않음
 - 부하 생성기가 흉내 낸 행이며 결제 앱이 쓴 행이 아님([원본 스키마의 출처](../../../docs/source-schema.md))
 - 배수는 생성기의 상품 줄 수(1~3)와 상태 이력 수에서 나옴. 다른 분포에서는 다른 값
 - 배수는 금액으로 가중한 값이라 주문당 행 수의 단순 평균과 다를 수 있음

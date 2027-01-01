@@ -3,9 +3,12 @@ import io
 import json
 import re
 import tempfile
+import time
 import unittest
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 import loader
 import common
@@ -84,6 +87,23 @@ class CancelDateTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             e13.judge(self.DAYS, {1: self.snap(1, 1, 1), 2: self.snap(1, 1, 1)}, self.snap(1, 2, 1))
 
+    def test_asks_at_the_end_of_each_business_day(self):
+        start, events = datetime(2026, 11, 1, 15), []  # KST 2026-11-02 0시
+        run = SimpleNamespace(start=start, counts={}, conn=mock.Mock(),
+                              advance=lambda until=None: events.append(until))
+
+        def snapshot(conn):
+            events.append("질의")
+            return {name: {} for name in e13.DEFINITIONS}
+
+        args = SimpleNamespace(days=2, start_date=date(2026, 11, 2))
+        with mock.patch.multiple(common, virtual_run=lambda a: run, connect=mock.DEFAULT, environment=mock.DEFAULT,
+                                 check_generated=mock.DEFAULT, dataset_size=mock.DEFAULT), \
+                mock.patch.object(e13, "snapshot", snapshot):
+            e13.body(args, mock.Mock(data={}))
+        day = timedelta(days=1)
+        self.assertEqual(events, [start + day, "질의", start + 2 * day, "질의", start + 3 * day, "질의", None, "질의"])
+
 
 def runs(p95_by_condition, samples=1500, executed=3, achieved=1.0):
     return [{"회차": k, "분석 동시 실행": c, "표본": samples, "지연 p95_ms": p95_by_condition[c][k - 1],
@@ -116,6 +136,16 @@ class AnalyticLoadTest(unittest.TestCase):
         got = e14.summarize(samples, [(9.0, 10.2), (10.0, 99.0)], 10.0, 11.0, 60, 60, 2, status, None, 0.5)
         self.assertEqual((got["지연 p95_ms"], got["대기 p95_ms"], got["실행 p95_ms"]), (600.0, 500.0, 100.0))
         self.assertEqual(got["분석 쿼리 완료"], 1)
+
+    def test_late_orders_count_the_wait(self):
+        # 10ms 마다 오는 주문을 20ms 씩 걸리는 연결 하나가 받으면 뒤로 갈수록 밀린다. 닫힌 루프로 재면 20ms 로 보인다
+        args = SimpleNamespace(workers=1, seed=42)
+        with mock.patch.object(common, "connect", return_value=mock.MagicMock()), \
+                mock.patch.object(e14, "global_status", return_value=dict.fromkeys(e14.STATUS, 0)), \
+                mock.patch.object(e14.loadgen, "place_order", lambda *a, **k: time.sleep(0.02)):
+            got = e14.run_load(args, None, 1, rate=100, seconds=0.3, concurrency=0)
+        self.assertEqual(got["표본"], 30)
+        self.assertGreater(got["지연 최대_ms"], 200)
 
     def test_rounds_change_order(self):
         self.assertEqual(len(set(e14.ORDERS_OF_ROUND)), 3)

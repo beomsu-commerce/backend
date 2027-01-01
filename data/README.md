@@ -29,7 +29,7 @@
   - 사본에 넣거나 뺀 이유를 [docs/source-schema.md](docs/source-schema.md)에 적어야 통과
 - CI는 이 영역의 변경을 문서처럼 보고 자바 통합 테스트를 돌리지 않음
   - 원본 스키마 사본(`compose/init/mysql/`)이 바뀔 때만 돌림
-- 데이터 실험은 따로 `data experiments` 워크플로가 1장 실험, 생성기, compose 설정의 경로가 바뀐 PR에서 돌림
+- 데이터 실험은 따로 `data experiments` 워크플로가 1장 실험, 생성기, compose 설정의 경로가 바뀐 PR에서 돌림. 문서와 결과 파일만 바뀐 PR은 뺌
 
 ## 장 구성
 

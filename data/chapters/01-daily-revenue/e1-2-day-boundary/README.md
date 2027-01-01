@@ -11,7 +11,7 @@
 
 ## 환경
 
-- 커밋: `0850098377cbd526766defa20e0146e0958cc495`
+- 커밋: `0850098377cbd526766defa20e0146e0958cc495`. 두 번째 실행은 `0492c233adb7cef390305b75df001692510d8d71`(실험 코드는 같음)
 - 장비: GitHub Actions `ubuntu-latest`, Intel Xeon Platinum 8370C, 논리 CPU 4개, 메모리 15.6GiB, MySQL 8.4.11
 - 프로필: 기본(MySQL만)에 [compose.experiments.yaml](../../../compose/compose.experiments.yaml)을 덮어씀
 - doctor.sh 출력: [doctor.txt](results/2027-01-01-actions/doctor.txt)
@@ -45,13 +45,15 @@ scripts/doctor.sh
 |---|---|
 | 날짜가 다른 행 | 218,590행 가운데 82,050행(37.5%) |
 | KST 0시~9시 밖의 다른 행 | 0 |
-| 날짜별 건수 차이(UTC - KST) | 첫 UTC 날짜 +11,000, 마지막 영업일 -11,009, 그 사이 여섯 날은 -32~+271 |
-| 날짜별 금액 차이(UTC - KST) | 첫 UTC 날짜 +1,084,558,800원, 마지막 영업일 -1,084,569,600원, 그 사이 여섯 날은 -27,906,400~+9,254,000원 |
+| 날짜별 건수 차이(UTC - KST) | 첫 UTC 날짜 +11,000, 마지막 영업일 -11,009, 그 사이 여섯 날은 -32~+271, 취소만 있는 뒤쪽 사흘은 -256~-211 |
+| 날짜별 금액 차이(UTC - KST) | 첫 UTC 날짜 +1,084,558,800원, 마지막 영업일 -1,084,569,600원, 그 사이 여섯 날은 -27,906,400~+9,254,000원, 취소만 있는 뒤쪽 사흘은 +13,203,400~+18,601,700원 |
 
 - 판정: 가설 맞음. 날짜가 다른 행은 모두 KST 0시~9시에 있음
+- 이 판정은 생성기가 규칙대로 적었는지를 확인한 것에 가까움. `trade_date`를 `recorded_at`에 9시간을 더해 만들므로 생성기에 결함이 없으면 가설은 틀릴 수 없음
+- 두 번째 실행에서 판정과 시간이 아닌 값이 모두 같음(저장 공간 통계와 실행 계획의 추정치 제외)
 - 날짜마다의 값은 원자료에 있음
 
-원자료: [result.md](results/2027-01-01-actions/result.md), [result.json](results/2027-01-01-actions/result.json), [실행 기록](https://github.com/beomsu-commerce/backend/actions/runs/53157668736)
+원자료: [result.md](results/2027-01-01-actions/result.md), [result.json](results/2027-01-01-actions/result.json), [실행 기록](https://github.com/beomsu-commerce/backend/actions/runs/53157668736). 두 번째 실행은 [result.md](results/2027-01-01-actions-2/result.md), [result.json](results/2027-01-01-actions-2/result.json), [실행 기록](https://github.com/beomsu-commerce/backend/actions/runs/53159286563)
 
 ## 장애가 실제로 주입됐다는 증거
 
@@ -71,11 +73,11 @@ scripts/doctor.sh
 ## 고친 방법과 비용
 
 - 하루 매출은 `trade_date`로 자름. 열이 이미 있어 표를 바꿀 것이 없음
-- 시간대별 주문량이 고르지 않은 서비스에서는 합계 차이가 더 커질 수 있음. 이 실험은 재지 않음
+- 날짜별 합계 차이는 다음 날 0시~9시의 양에서 그날 0시~9시의 양을 뺀 값임. 요일이나 행사로 아침의 양이 날마다 달라지면 커짐. 이 실험은 재지 않음
 
 ## 범위와 한계
 
-- GitHub Actions 표준 러너 한 대의 값. 노트북이나 운영 DB의 값으로 읽지 않음
+- GitHub Actions 표준 러너에서 두 번 잰 값. 실행마다 CPU 모델이 다를 수 있음. 노트북이나 운영 DB의 값으로 읽지 않음
 - 부하 생성기가 흉내 낸 행이며 결제 앱이 쓴 행이 아님([원본 스키마의 출처](../../../docs/source-schema.md))
 - `trade_date`는 생성기가 `recorded_at`에 9시간을 더해 정함(결제 쪽 V21 규칙을 흉내 냄). 이 실험은 두 기준의 차이 크기를 보여 주며, 앱이 `trade_date`를 잘못 쓰는 경우는 찾지 못함
 - 날짜별 값은 승인과 취소 기록 전부(건수는 행 수, 금액은 합)

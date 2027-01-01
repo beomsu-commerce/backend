@@ -12,7 +12,7 @@
 
 ## 환경
 
-- 커밋: `0850098377cbd526766defa20e0146e0958cc495`
+- 커밋: `0850098377cbd526766defa20e0146e0958cc495`. 두 번째 실행은 `0492c233adb7cef390305b75df001692510d8d71`(실험 코드는 같음)
 - 장비: GitHub Actions `ubuntu-latest`, AMD EPYC 7763, 논리 CPU 4개, 메모리 15.6GiB, MySQL 8.4.11
 - 프로필: 기본(MySQL만)에 [compose.experiments.yaml](../../../compose/compose.experiments.yaml)을 덮어씀
 - doctor.sh 출력: [doctor.txt](results/2027-01-01-actions/doctor.txt)
@@ -49,9 +49,10 @@ scripts/doctor.sh
 | 현재 잔액 기준 | 7 / 7 | 19,418,275,800 | 바뀌는 정의 |
 
 - 승인일 기준과 현재 잔액 기준은 하루 뒤 1.1~1.2%(31,632,500~35,756,800원) 줄고, 마지막 시점까지 3.4~3.6% 줄어듦
+- 두 번째 실행에서 판정과 시간이 아닌 값이 모두 같음(저장 공간 통계와 실행 계획의 추정치 제외)
 - 세 정의의 전체 합은 같음. 날짜별 값은 원자료에 있음
 
-원자료: [result.md](results/2027-01-01-actions/result.md), [result.json](results/2027-01-01-actions/result.json), [실행 기록](https://github.com/beomsu-commerce/backend/actions/runs/53157668736)
+원자료: [result.md](results/2027-01-01-actions/result.md), [result.json](results/2027-01-01-actions/result.json), [실행 기록](https://github.com/beomsu-commerce/backend/actions/runs/53157668736). 두 번째 실행은 [result.md](results/2027-01-01-actions-2/result.md), [result.json](results/2027-01-01-actions-2/result.json), [실행 기록](https://github.com/beomsu-commerce/backend/actions/runs/53159286563)
 
 ## 장애가 실제로 주입됐다는 증거
 
@@ -74,7 +75,7 @@ scripts/doctor.sh
 
 ## 범위와 한계
 
-- GitHub Actions 표준 러너 한 대의 값. 노트북이나 운영 DB의 값으로 읽지 않음
+- GitHub Actions 표준 러너에서 두 번 잰 값. 실행마다 CPU 모델이 다를 수 있음. 노트북이나 운영 DB의 값으로 읽지 않음
 - 부하 생성기가 흉내 낸 행이며 결제 앱이 쓴 행이 아님([원본 스키마의 출처](../../../docs/source-schema.md))
 - 승인일 기준은 승인과 그 주문의 취소를 모두 승인일에 둔 `internal_records`의 합, 현재 잔액 기준은 `payments.balance_amount`의 승인일별 합. 생성기에서는 두 값이 만들어지는 방식상 같고, 읽는 표만 다름
 - 생성기는 지난 날짜로 기록을 끼워 넣지 않음. 취소일 기준이 바뀌지 않는 것은 그 조건에서의 결과이며, 취소를 늦게 확정해 과거 영업일로 적는 운영에는 옮기지 않음

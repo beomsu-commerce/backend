@@ -1,0 +1,19 @@
+== 시각
+2027-01-01T15:33:10Z
+== 디스크
+/dev/root       145G   61G   85G  42% /
+== 부하
+ 15:33:10 up 0 min,  0 users,  load average: 1.35, 0.40, 0.14
+== 도커 대상
+default
+DOCKER_HOST=
+== 도커 디스크
+TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
+Images          7         1         4.898GB   3.779GB (77%)
+Containers      1         1         32.77kB   0B (0%)
+Local Volumes   1         1         219.7MB   0B (0%)
+Build Cache     0         0         0B        0B
+== 이 프로젝트 컨테이너
+bcd-mysql-1	Up 10 seconds (healthy)
+== 다른 부하 도구
+없음
