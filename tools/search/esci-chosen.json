@@ -1,0 +1,202 @@
+{
+  "split": "train",
+  "queries": 20888,
+  "rules": {
+    "minProducts": 1,
+    "minLength": 3,
+    "minTitleShare": 0.5
+  },
+  "match": {
+    "weight": 4,
+    "train": {
+      "brand": {
+        "n": 2709,
+        "base": 0.4852771172111559,
+        "value": 0.5086117290213851,
+        "diff": [
+          0.023334611810229212,
+          0.01885551816175211,
+          0.027847848397634888
+        ]
+      },
+      "other": {
+        "n": 18179,
+        "base": 0.3352703630072397,
+        "value": 0.3352703630072397,
+        "diff": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "all": {
+        "n": 20888,
+        "base": 0.35472499232255994,
+        "value": 0.35775129754057555,
+        "diff": [
+          0.003026305218015652,
+          0.0024227539863218295,
+          0.00363261615147723
+        ]
+      },
+      "pass": {
+        "brand_above_zero": true,
+        "other_not_worse": true,
+        "all_above_zero": true
+      }
+    }
+  },
+  "always": {
+    "weight": 1,
+    "train": {
+      "brand": {
+        "n": 2709,
+        "base": 0.4852771172111559,
+        "value": 0.4972869719568478,
+        "diff": [
+          0.012009854745691958,
+          0.009730141191631706,
+          0.014407016407551487
+        ]
+      },
+      "other": {
+        "n": 18179,
+        "base": 0.3352703630072397,
+        "value": 0.33495444965466187,
+        "diff": [
+          -0.0003159133525778328,
+          -0.0007963741789922007,
+          0.00016302561811357892
+        ]
+      },
+      "all": {
+        "n": 20888,
+        "base": 0.35472499232255994,
+        "value": 0.35600762865296814,
+        "diff": [
+          0.001282636330408229,
+          0.0007781246756606027,
+          0.0018135392031225265
+        ]
+      },
+      "pass": {
+        "brand_above_zero": true,
+        "other_not_worse": true,
+        "all_above_zero": true
+      }
+    }
+  },
+  "candidate": "match",
+  "by_weight": [
+    {
+      "weight": 0.5,
+      "match": 0.0014324938396212791,
+      "always": 0.0012319891578071558
+    },
+    {
+      "weight": 1,
+      "match": 0.0020304301187762234,
+      "always": 0.001282636330408229
+    },
+    {
+      "weight": 2,
+      "match": 0.002770883643612694,
+      "always": -0.0013353110262717203
+    },
+    {
+      "weight": 4,
+      "match": 0.003026305218015652,
+      "always": -0.01776634180959166
+    },
+    {
+      "weight": 8,
+      "match": 0.002752827984694338,
+      "always": -0.08135264824439631
+    },
+    {
+      "weight": 16,
+      "match": 0.0025722762065694725,
+      "always": -0.18410309726049132
+    }
+  ],
+  "by_rule": [
+    {
+      "axis": "minTitleShare",
+      "value": 0,
+      "gain": -0.0023817918815237887,
+      "brand_queries": 12365
+    },
+    {
+      "axis": "minTitleShare",
+      "value": 0.1,
+      "gain": 0.002314588500623742,
+      "brand_queries": 4006
+    },
+    {
+      "axis": "minTitleShare",
+      "value": 0.3,
+      "gain": 0.0027495673476595063,
+      "brand_queries": 3234
+    },
+    {
+      "axis": "minTitleShare",
+      "value": 0.5,
+      "gain": 0.003026305218015652,
+      "brand_queries": 2709
+    },
+    {
+      "axis": "minTitleShare",
+      "value": 0.7,
+      "gain": 0.0028825200387418044,
+      "brand_queries": 2147
+    },
+    {
+      "axis": "minTitleShare",
+      "value": 0.9,
+      "gain": 0.002618845553771916,
+      "brand_queries": 1547
+    },
+    {
+      "axis": "minProducts",
+      "value": 1,
+      "gain": 0.003026305218015652,
+      "brand_queries": 2709
+    },
+    {
+      "axis": "minProducts",
+      "value": 3,
+      "gain": 0.0026358675604024493,
+      "brand_queries": 2518
+    },
+    {
+      "axis": "minProducts",
+      "value": 10,
+      "gain": 0.0014595138664419915,
+      "brand_queries": 2158
+    },
+    {
+      "axis": "minProducts",
+      "value": 30,
+      "gain": 0.0002855607015296443,
+      "brand_queries": 1525
+    },
+    {
+      "axis": "minLength",
+      "value": 2,
+      "gain": 0.0030083454855856593,
+      "brand_queries": 2715
+    },
+    {
+      "axis": "minLength",
+      "value": 3,
+      "gain": 0.003026305218015652,
+      "brand_queries": 2709
+    },
+    {
+      "axis": "minLength",
+      "value": 4,
+      "gain": 0.002989284964022154,
+      "brand_queries": 2599
+    }
+  ]
+}

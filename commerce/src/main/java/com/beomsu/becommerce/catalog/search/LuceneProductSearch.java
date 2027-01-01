@@ -7,6 +7,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 import org.apache.lucene.analysis.Analyzer;
 import org.apache.lucene.analysis.TokenStream;
 import org.apache.lucene.analysis.en.EnglishAnalyzer;
@@ -84,8 +85,16 @@ public class LuceneProductSearch implements ProductSearch, AutoCloseable {
     private final IndexWriter writer;
     private final SearcherManager searchers;
     private final long buildMillis;
+    private final BiConsumer<Long, Document> extraFields;
 
     public LuceneProductSearch(Iterable<Doc> docs) {
+        this(docs, (productId, document) -> {
+        });
+    }
+
+    /** 측정이 상품마다 칸을 더해 같은 질의와 견줄 때 쓴다(#631). 앱은 쓰지 않는다. */
+    LuceneProductSearch(Iterable<Doc> docs, BiConsumer<Long, Document> extraFields) {
+        this.extraFields = extraFields;
         long started = System.nanoTime();
         try {
             this.writer = new IndexWriter(directory, new IndexWriterConfig(analyzer));
@@ -101,7 +110,7 @@ public class LuceneProductSearch implements ProductSearch, AutoCloseable {
         this.buildMillis = (System.nanoTime() - started) / 1_000_000;
     }
 
-    private static Document document(Doc doc) {
+    private Document document(Doc doc) {
         Document d = new Document();
         d.add(new StoredField("id", doc.productId()));
         d.add(new StringField(ID_KEY, Long.toString(doc.productId()), Field.Store.NO));
@@ -115,6 +124,7 @@ public class LuceneProductSearch implements ProductSearch, AutoCloseable {
         keyword(d, "product_type_kw", doc.productType(), true);
         d.add(new LongPoint("price", doc.price()));
         d.add(new StringField("in_stock", doc.inStock() ? "1" : "0", Field.Store.NO));
+        extraFields.accept(doc.productId(), d);
         return d;
     }
 
@@ -179,7 +189,7 @@ public class LuceneProductSearch implements ProductSearch, AutoCloseable {
         return page(q, page, size);
     }
 
-    private SearchPage page(Query q, int page, int size) {
+    SearchPage page(Query q, int page, int size) {
         return withSearcher(searcher -> {
             // 동점을 내부 문서 번호로 두면 가격·재고만 바뀐 문서도 갈아 끼울 때 번호가 바뀌어 순서가 흔들린다(#258)
             TopDocs top = searcher.search(q, (page + 1) * size, RELEVANCE_THEN_ID);
@@ -329,7 +339,7 @@ public class LuceneProductSearch implements ProductSearch, AutoCloseable {
                 .build();
     }
 
-    private List<String> analyze(String field, String text) {
+    List<String> analyze(String field, String text) {
         List<String> terms = new ArrayList<>();
         try (TokenStream ts = analyzer.tokenStream(field, text)) {
             CharTermAttribute attr = ts.addAttribute(CharTermAttribute.class);

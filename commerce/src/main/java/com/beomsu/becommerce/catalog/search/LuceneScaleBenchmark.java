@@ -15,6 +15,8 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.function.Supplier;
+import org.apache.lucene.search.IndexSearcher;
 import org.apache.lucene.search.Query;
 
 /**
@@ -24,6 +26,7 @@ import org.apache.lucene.search.Query;
  *   java -Dloader.main=...LuceneScaleBenchmark -cp app.jar org.springframework.boot.loader.launch.PropertiesLauncher \
  *        scale    catalog.tsv queries.json out.json     # 색인 시간·크기·p95(동시성 10)
  *   ...    matches  catalog.tsv queries.json out.json     # 쿼리마다 필터 없는 전체 일치 집합(정답 계산용)
+ *   ...    rank     catalog.tsv queries.json out.json     # 쿼리마다 상위 10개 id(#631, 사람 판정과 맞춤)
  * </pre>
  *
  * <p>카탈로그는 {@code tools/search/catalog_dump.py} 의 TSV 다. 규모는 파일이 정한다(실제 행을 복제한 합성 카탈로그).
@@ -33,6 +36,7 @@ public final class LuceneScaleBenchmark {
 
     private static final int CONCURRENCY = 10;
     private static final int ROUNDS = 3;
+    private static final int TOP = 10;
 
     private LuceneScaleBenchmark() {
     }
@@ -43,9 +47,42 @@ public final class LuceneScaleBenchmark {
         Map<String, Object> out = switch (args[0]) {
             case "scale" -> scale(docs, queries);
             case "matches" -> matches(docs, queries);
+            case "rank" -> rank(docs, queries);
             default -> throw new IllegalArgumentException(args[0]);
         };
         new ObjectMapper().writerWithDefaultPrettyPrinter().writeValue(Path.of(args[3]).toFile(), out);
+    }
+
+    /** 앱의 검색 메서드를 그대로 불러 쿼리마다 상위 {@value #TOP}개를 적는다. 한 프로세스 안에서는 스레드 수와 상관없이 같다. */
+    private static Map<String, Object> rank(Iterable<LuceneProductSearch.Doc> docs, JsonNode queries) throws Exception {
+        int threads = Integer.getInteger("rank.threads", 4);
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        try (LuceneProductSearch lucene = new LuceneProductSearch(docs)) {
+            Map<String, Future<List<Long>>> running = new LinkedHashMap<>();
+            for (JsonNode q : queries) {
+                String text = q.get("q").asText();
+                running.put(q.get("id").asText(), pool.submit(() -> orFailed(() -> lucene.search(text, 0, TOP).ids())));
+            }
+            Map<String, Object> out = new LinkedHashMap<>();
+            for (Map.Entry<String, Future<List<Long>>> e : running.entrySet()) {
+                out.put(e.getKey(), e.getValue().get());
+            }
+            return out;
+        } finally {
+            pool.shutdown();
+        }
+    }
+
+    /**
+     * 단어가 많은 검색어는 Lucene 의 절 상한(1024)을 넘어 예외가 난다. 앱은 이때 {@code like-fields} 로 물러선다.
+     * 여기서는 DB 가 없어 물러선 결과를 만들 수 없으니 {@code null} 로 남겨 센다.
+     */
+    private static List<Long> orFailed(Supplier<List<Long>> search) {
+        try {
+            return search.get();
+        } catch (IndexSearcher.TooManyNestedClauses e) {
+            return null;
+        }
     }
 
     private static Map<String, Object> scale(Iterable<LuceneProductSearch.Doc> docs, JsonNode queries) throws Exception {
@@ -57,10 +94,12 @@ public final class LuceneScaleBenchmark {
             List<Runnable> work = new ArrayList<>();
             for (JsonNode q : queries) {
                 String text = q.get("q").asText();
-                SearchFilters f = filters(q.get("filters"));
-                work.add(() -> lucene.search(text, 0, 20));
-                work.add(() -> lucene.searchFiltered(text, f, 0, 20));
-                work.add(() -> lucene.facets(text, f));
+                work.add(() -> orFailed(() -> lucene.search(text, 0, 20).ids()));
+                if (q.has("filters")) {                            // 필터가 없는 질의(ESCI, #631)는 검색만 잰다
+                    SearchFilters f = filters(q.get("filters"));
+                    work.add(() -> lucene.searchFiltered(text, f, 0, 20));
+                    work.add(() -> lucene.facets(text, f));
+                }
             }
             work.forEach(Runnable::run);                           // 워밍업 한 바퀴
             double[] c1 = timed(work, 1);
@@ -79,6 +118,7 @@ public final class LuceneScaleBenchmark {
             out.put("requests_c1", c1.length);
             out.put("c1_p50_ms", pct(c1, 50));
             out.put("c1_p95_ms", pct(c1, 95));
+            out.put("c1_p99_ms", pct(c1, 99));
             out.put("requests_c10", c10a.length);
             out.put("c10_p50_ms", pct(c10a, 50));
             out.put("c10_p95_ms", pct(c10a, 95));
@@ -167,7 +207,7 @@ public final class LuceneScaleBenchmark {
     }
 
     private static LuceneProductSearch.Doc parse(String line) {
-        String[] v = Arrays.copyOf(line.split("\t", -1), 9);
+        String[] v = Arrays.copyOf(line.split("\t", -1), 9);           // 10번째 칸(브랜드)이 있어도 앱처럼 읽지 않는다
         return new LuceneProductSearch.Doc(Long.parseLong(v[0]), v[1], v[2], v[3],
                 blank(v[4]), blank(v[5]), blank(v[6]), Long.parseLong(v[7]), "1".equals(v[8]));
     }
