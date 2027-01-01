@@ -15,7 +15,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** 행이 없을 때의 뜻은 읽는 쪽이 정한다. 여기서 0 으로 채우면 상품 화면이 품절로 바뀐다(ADR-100). */
+/** 행이 없는 id 는 0 으로 채우지 않고 답에서 뺀다. 품절로 보는 것은 읽는 쪽의 규칙이다(ADR-100). */
 class StockLevelsTest {
 
     private final StockRepository stockRepository = mock(StockRepository.class);

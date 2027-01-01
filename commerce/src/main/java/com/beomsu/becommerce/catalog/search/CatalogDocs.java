@@ -9,12 +9,12 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 /**
  * 색인할 상품 행을 DB 에서 읽는다. 전체 재색인과 변경 반영(#246)이 같은 SQL 을 쓴다.
  *
- * <p>재고는 {@code stock} 에 행이 없으면 있음으로 본다(목록·상세와 같은 규칙). 주문 경로는 행이 없으면 재고가 없는 것으로 본다.
+ * <p>재고는 {@code stock} 에 행이 있고 수량이 0 보다 커야 있음이다. 목록 · 상세 · 주문과 같은 규칙이다(#623).
  */
 public class CatalogDocs {
 
     private static final String SELECT = "SELECT p.product_id, p.name, p.product_type, p.description, p.category_code, "
-            + "p.subcategory_code, p.colour_code, p.price, COALESCE(s.quantity, 1) > 0 "
+            + "p.subcategory_code, p.colour_code, p.price, COALESCE(s.quantity, 0) > 0 "
             + "FROM products p LEFT JOIN stock s ON s.product_id = p.product_id";
 
     private static final RowMapper<LuceneProductSearch.Doc> ROW = (rs, i) -> new LuceneProductSearch.Doc(

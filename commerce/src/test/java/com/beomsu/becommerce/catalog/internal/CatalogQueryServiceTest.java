@@ -367,8 +367,8 @@ class CatalogQueryServiceTest {
     }
 
     @Test
-    @DisplayName("상세: 재고 행이 없으면 품절로 단정하지 않는다(있음으로 본다)")
-    void detailTreatsMissingStockAsInStock() {
+    @DisplayName("상세: 재고 행이 없으면 품절이다")
+    void detailTreatsMissingStockAsSoldOut() {
         when(productRepository.findById(4L)).thenReturn(Optional.of(product(4, "이어버드", 189000, "digital", true)));
         when(categoryRepository.findAll()).thenReturn(List.of(Category.of("digital", "디지털", "", 1)));
         when(stockLevels.quantityOf(4L)).thenReturn(Optional.empty());
@@ -377,12 +377,12 @@ class CatalogQueryServiceTest {
 
         assertThat(detail.categoryName()).isEqualTo("디지털");
         assertThat(detail.description()).isEqualTo("설명");
-        assertThat(detail.inStock()).isTrue();
+        assertThat(detail.inStock()).isFalse();
     }
 
     @Test
-    @DisplayName("목록과 id 묶음: 재고 행이 없는 상품은 있음으로 본다")
-    void listAndIdsTreatMissingStockAsInStock() {
+    @DisplayName("목록과 id 묶음: 재고 행이 없는 상품은 품절이다")
+    void listAndIdsTreatMissingStockAsSoldOut() {
         when(categoryRepository.findAll()).thenReturn(List.of(Category.of("digital", "디지털", "", 1)));
         when(productRepository.search(any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new PageImpl<>(List.of(product(4, "이어버드", 189000, "digital", true))));
@@ -391,7 +391,7 @@ class CatalogQueryServiceTest {
         ProductPageView page = service.products(null, null, null, null, null, null, null, "newest", 0, 20);
 
         assertThat(page.items()).hasSize(1);
-        assertThat(page.items().get(0).inStock()).isTrue();
-        assertThat(service.idsInStock(List.of(4L))).containsExactly(4L);
+        assertThat(page.items().get(0).inStock()).isFalse();
+        assertThat(service.idsInStock(List.of(4L))).isEmpty();
     }
 }

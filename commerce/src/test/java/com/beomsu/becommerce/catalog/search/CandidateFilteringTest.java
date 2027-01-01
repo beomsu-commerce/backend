@@ -55,8 +55,8 @@ class CandidateFilteringTest {
     }
 
     @Test
-    @DisplayName("재고 조건을 켜도 재고 행이 없는 상품은 있음으로 보고 남긴다")
-    void inStockFilterKeepsProductsWithoutStockRow() {
+    @DisplayName("재고 조건을 켜면 재고 행이 없는 상품은 품절로 보고 뺀다")
+    void inStockFilterDropsProductsWithoutStockRow() {
         ProductSearch text = new ProductSearch() {
             public SearchPage search(String query, int page, int size) {
                 return new SearchPage(List.of(1L, 2L), 2);
@@ -68,11 +68,11 @@ class CandidateFilteringTest {
         when(products.findAllById(anyIterable()))
                 .thenReturn(List.of(Product.of(1L, "상품1", 10_000L), Product.of(2L, "상품2", 10_000L)));
         StockLevels stock = mock(StockLevels.class);
-        when(stock.quantitiesOf(anyCollection())).thenReturn(Map.of());
+        when(stock.quantitiesOf(anyCollection())).thenReturn(Map.of(2L, 3));   // 1 은 행이 없다
 
         SearchFilters inStockOnly = new SearchFilters(null, null, null, null, null, null, true);
         ProductSearch.SearchPage page = new CandidateFiltering(products, stock).filter(text, "dress", inStockOnly, 0, 20);
 
-        assertThat(page.ids()).containsExactly(1L, 2L);
+        assertThat(page.ids()).containsExactly(2L);
     }
 }

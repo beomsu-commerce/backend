@@ -422,7 +422,7 @@ public class CatalogQueryService {
         Map<Long, Integer> stockByProduct = stockByProduct(page.getContent());
         List<ProductSummaryView> items = page.getContent().stream()
                 .map(p -> ProductSummaryView.of(p, names.get(p.getCategoryCode()),
-                        stockByProduct.getOrDefault(p.getProductId(), 1) > 0))
+                        stockByProduct.getOrDefault(p.getProductId(), 0) > 0))
                 .toList();
         return ProductPageView.of(items, page.getNumber(), page.getSize(),
                 page.getTotalElements(), page.getTotalPages());
@@ -433,7 +433,7 @@ public class CatalogQueryService {
                 .collect(Collectors.toMap(Category::getCode, Category::getName));
     }
 
-    /** 페이지에 실린 상품들의 재고를 한 번에 읽는다. 행이 없으면 재고 부족의 근거가 아니므로 있음으로 본다. */
+    /** 페이지에 실린 상품들의 재고를 한 번에 읽는다. 행이 없는 상품은 맵에 없고 품절로 본다. */
     private Map<Long, Integer> stockByProduct(List<Product> products) {
         List<Long> ids = products.stream().map(Product::getProductId).toList();
         if (ids.isEmpty()) {
@@ -443,13 +443,13 @@ public class CatalogQueryService {
     }
 
     private boolean inStock(long productId) {
-        return stockLevels.quantityOf(productId).map(quantity -> quantity > 0).orElse(true);
+        return stockLevels.quantityOf(productId).map(quantity -> quantity > 0).orElse(false);
     }
 
     /**
      * 여러 상품의 <b>재고 보유 여부</b>만 한 번에 돌려준다(N+1 방지).
      *
-     * <p>재고 행이 없으면 재고 부족의 근거가 아니므로 보유로 본다. {@link #inStock(long)} 과 같은
+     * <p>재고 행이 있고 수량이 0 보다 커야 보유다(#623). {@link #inStock(long)} 과 같은
      * 규칙이다. 위시리스트처럼 상품 id 묶음에서 카드 값을 만들어야 하는 다른 모듈이 쓴다.
      */
     public Set<Long> idsInStock(Collection<Long> productIds) {
@@ -458,7 +458,7 @@ public class CatalogQueryService {
         }
         Map<Long, Integer> quantities = stockLevels.quantitiesOf(productIds);
         return productIds.stream()
-                .filter(id -> quantities.getOrDefault(id, 1) > 0)
+                .filter(id -> quantities.getOrDefault(id, 0) > 0)
                 .collect(Collectors.toSet());
     }
 
@@ -467,6 +467,9 @@ public class CatalogQueryService {
      *
      * <p>id 묶음이 아니라 <b>조건 질의</b>라서 상한(limit)이 필요하다. 품절이 많아지면 이 목록이 커지고
      * 요청마다 그만큼 더 읽는다 — 품절이 적다는 가정 위에 선 방식이라 상한을 둔다.
+     *
+     * <p>재고 행이 없는 상품은 담지 않는다. 담으려면 요청마다 상품 표 전체를 재고 표와 맞춰 봐야 한다.
+     * {@code PRE} 로 만든 행에 그런 상품이 섞이면 카드가 {@code inStock=false} 로 나간다.
      */
     public Set<Long> soldOutProductIds(int limit) {
         if (limit <= 0) {
