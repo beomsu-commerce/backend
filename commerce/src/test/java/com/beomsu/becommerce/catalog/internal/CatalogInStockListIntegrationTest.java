@@ -39,6 +39,7 @@ class CatalogInStockListIntegrationTest {
     private static final long SOLD_OUT = 9_612_001L;
     private static final long STOCKED = 9_612_002L;
     private static final long NO_STOCK_ROW = 9_612_003L;
+    private static final long STOCKED_SECOND = 9_612_004L;
 
     @DynamicPropertySource
     static void datasourceAndRedis(DynamicPropertyRegistry registry) {
@@ -59,8 +60,10 @@ class CatalogInStockListIntegrationTest {
         insert(SOLD_OUT, "c", 300, "black");
         insert(STOCKED, "a", 100, "black");
         insert(NO_STOCK_ROW, "b", 200, "white");
-        jdbc.update("INSERT IGNORE INTO stock (product_id, quantity, version) VALUES (?, 0, 0), (?, 5, 0)",
-                SOLD_OUT, STOCKED);
+        // 남는 상품이 둘이어야 정렬 방향과 둘째 쪽을 본다. 가격과 이름 순서가 STOCKED 와 반대다
+        insert(STOCKED_SECOND, "0", 400, "black");
+        jdbc.update("INSERT IGNORE INTO stock (product_id, quantity, version) VALUES (?, 0, 0), (?, 5, 0), (?, 3, 0)",
+                SOLD_OUT, STOCKED, STOCKED_SECOND);
     }
 
     private void insert(long id, String name, long price, String colour) {
@@ -76,30 +79,32 @@ class CatalogInStockListIntegrationTest {
             List<Long> expected = ids(get("/api/v1/products?productType=" + TYPE + "&sort=" + sort));
             expected.remove(SOLD_OUT);
             expected.remove(NO_STOCK_ROW);
-            assertThat(ids(page)).as(sort).hasSize(1).containsExactlyElementsOf(expected);
-            assertThat(page.get("totalElements").asLong()).isEqualTo(1);
+            assertThat(ids(page)).as(sort).hasSize(2).containsExactlyElementsOf(expected);
+            assertThat(page.get("totalElements").asLong()).isEqualTo(2);
         }
         // 위의 비교는 두 질의가 같은 정렬 코드를 지나므로, 방향은 값으로 한 번 더 본다
-        assertThat(ids(get("/api/v1/products?productType=" + TYPE + "&inStock=true&sort=price_desc")))
-                .containsExactly(STOCKED);
+        assertThat(inStockIds("price_asc")).containsExactly(STOCKED, STOCKED_SECOND);
+        assertThat(inStockIds("price_desc")).containsExactly(STOCKED_SECOND, STOCKED);
+        assertThat(inStockIds("name")).containsExactly(STOCKED_SECOND, STOCKED);   // "0" < "a"
+        assertThat(inStockIds("newest")).containsExactly(STOCKED_SECOND, STOCKED);
         JsonNode second = get("/api/v1/products?productType=" + TYPE + "&inStock=true&sort=price_asc&page=1&size=1");
-        assertThat(ids(second)).isEmpty();
-        assertThat(second.get("totalPages").asInt()).isEqualTo(1);
+        assertThat(ids(second)).containsExactly(STOCKED_SECOND);
+        assertThat(second.get("totalPages").asInt()).isEqualTo(2);
 
         assertThat(get("/api/v1/products?productType=" + TYPE + "&inStock=false").get("totalElements").asLong())
-                .isEqualTo(3);
+                .isEqualTo(4);
     }
 
     @Test
     @DisplayName("패싯: 품절을 빼고 세고, inStock 없는 요청의 캐시와 섞이지 않는다")
     void facets() {
-        assertThat(count(get("/api/v1/products/facets?productType=" + TYPE), "colours", "black")).isEqualTo(2);
+        assertThat(count(get("/api/v1/products/facets?productType=" + TYPE), "colours", "black")).isEqualTo(3);
 
         JsonNode inStock = get("/api/v1/products/facets?productType=" + TYPE + "&inStock=true");
-        assertThat(count(inStock, "colours", "black")).isEqualTo(1);
+        assertThat(count(inStock, "colours", "black")).isEqualTo(2);
         assertThat(count(inStock, "colours", "white")).isZero();
         assertThat(count(get("/api/v1/products/facets?colour=black&inStock=true"), "productTypes", TYPE))
-                .isEqualTo(1);
+                .isEqualTo(2);
     }
 
     @Test
@@ -171,6 +176,10 @@ class CatalogInStockListIntegrationTest {
     private static Map<String, Long> counts(List<FacetCount> facet) {
         return facet.stream().collect(Collectors.groupingBy(FacetCount::getCode,
                 Collectors.summingLong(FacetCount::getCount)));
+    }
+
+    private List<Long> inStockIds(String sort) {
+        return ids(get("/api/v1/products?productType=" + TYPE + "&inStock=true&sort=" + sort));
     }
 
     private JsonNode get(String url) {

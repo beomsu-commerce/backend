@@ -5,6 +5,7 @@
 - 관련: `StockAvailabilityFacts`, `ExperimentStockChurn`, `StockBackedAvailability`, `ConstraintChecker`,
   `V60__recommendation_experiment_stock.sql`, [E4b 리포트](https://github.com/beomsu-commerce/personalization/blob/main/personalization/docs/runs/20260921-e4b-%EC%A0%9C%EC%95%BD-%EC%9E%AC%EA%B2%80%EC%A6%9D-%EC%8B%A4%EC%9E%AC%EA%B3%A0/report.md), [ADR-038](ADR-038-constraint-revalidation-timing.md)
 - 변경: 2027-01-01 아래의 `order`가 소유하는 재고는 `inventory` 모듈로 옮김. 추천은 `inventory`의 `StockAvailabilityFacts`로 읽음. [ADR-100](ADR-100-catalog-and-inventory-modules.md)
+- 변경: 2027-01-02 상품 화면도 재고 행이 없는 상품을 품절로 봄(#623). 아래의 화면용 `idsInStock`이 fail-open이라는 설명은 이 날 전의 동작
 
 ## 맥락
 

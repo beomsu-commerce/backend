@@ -14,9 +14,8 @@ import static org.mockito.Mockito.when;
 /**
  * 실제 재고 읽기 포트의 <b>계약</b>을 고정한다 — 무엇을 "팔 수 없다"로 보는가.
  *
- * <p>이 계약이 화면용 {@code CatalogQueryService.idsInStock} 과 <b>반대</b>라는 것이 요점이다.
- * 그쪽은 "재고 행이 없으면 있는 것으로" 보지만(fail-open), 제약 확인은 <b>"모르면 없는 것으로"</b>
- * 본다(fail-closed). 방향을 헷갈리면 확인이 조용히 무력해진다 — 모르는 것을 통과시키면 위반율이
+ * <p>제약 확인은 <b>"모르면 없는 것으로"</b> 본다(fail-closed). 재고 행이 없으면 팔 수 없다는 규칙은 화면용
+ * {@code CatalogQueryService.idsInStock} 도 같다(#623). 방향을 헷갈리면 확인이 조용히 무력해진다 — 모르는 것을 통과시키면 위반율이
  * 낮게 나오는데, 그 낮음이 <b>확인이 잘 해서인지 확인이 안 걸려서인지</b> 구분되지 않는다.
  */
 class StockAvailabilityFactsTest {
@@ -41,7 +40,7 @@ class StockAvailabilityFactsTest {
     }
 
     @Test
-    @DisplayName("재고 행이 없으면 팔 수 없다 — 모르면 통과가 아니라 거절이다(화면용 규칙과 반대)")
+    @DisplayName("재고 행이 없으면 팔 수 없다 — 모르면 통과가 아니라 거절이다")
     void missingRowIsUnavailable() {
         when(stockRepository.findByProductIdIn(List.of(3L))).thenReturn(List.of());
 
