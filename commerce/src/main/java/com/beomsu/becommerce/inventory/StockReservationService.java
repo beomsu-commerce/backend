@@ -1,6 +1,9 @@
-package com.beomsu.becommerce.order.catalog;
+package com.beomsu.becommerce.inventory;
 
-import com.beomsu.becommerce.order.internal.OrderException;
+import com.beomsu.becommerce.inventory.internal.Stock;
+import com.beomsu.becommerce.inventory.internal.StockReservation;
+import com.beomsu.becommerce.inventory.internal.StockRepository;
+import com.beomsu.becommerce.inventory.internal.StockReservationRepository;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -69,7 +72,7 @@ public class StockReservationService {
         for (Line line : lines) {
             if (quantities.getOrDefault(line.productId(), 0) < line.quantity()) {
                 meterRegistry.counter("stock.reservation.out_of_stock", "at", "check").increment();
-                throw OrderException.outOfStock(line.productId());
+                throw InventoryException.outOfStock(line.productId());
             }
         }
     }
@@ -94,7 +97,7 @@ public class StockReservationService {
             }
             if (stockRepository.deductConditionally(line.productId(), line.quantity()) == 0) {
                 meterRegistry.counter("stock.reservation.out_of_stock", "at", at).increment();
-                throw OrderException.outOfStock(line.productId());
+                throw InventoryException.outOfStock(line.productId());
             }
             if (current == null) {
                 reservations.save(StockReservation.reserve(orderNo, line.productId(), line.quantity(), now));

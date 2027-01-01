@@ -1,6 +1,6 @@
 package com.beomsu.becommerce.order.internal;
 
-import com.beomsu.becommerce.order.catalog.StockDeductionService;
+import com.beomsu.becommerce.inventory.StockDeductionService;
 import com.beomsu.becommerce.shared.AppClock;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;

@@ -2,6 +2,7 @@
 
 - 상태: 채택
 - 관련: `order` 모듈, ADR-004(재고 차감 전략), 1편 신뢰 경계
+- 변경: 2027-01-01 재고를 `order` 밖의 `inventory` 모듈로 옮김. 애그리거트 구분은 그대로. [ADR-100](ADR-100-catalog-and-inventory-modules.md)
 
 ## 문제
 

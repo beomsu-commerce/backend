@@ -1,7 +1,7 @@
-package com.beomsu.becommerce.order;
+package com.beomsu.becommerce.inventory;
 
-import com.beomsu.becommerce.order.catalog.Stock;
-import com.beomsu.becommerce.order.catalog.StockRepository;
+import com.beomsu.becommerce.inventory.internal.Stock;
+import com.beomsu.becommerce.inventory.internal.StockRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -18,8 +18,8 @@ import java.util.stream.Collectors;
 /**
  * E4 실험의 <b>재고 변화 주입기</b> — "다른 사용자가 동시에 사고 입고된다"를 <b>실제 재고 행</b>으로 흉내 낸다.
  *
- * <p><b>왜 여기(order)에 있나</b>: 재고를 바꾸는 코드는 재고의 소유자(order) 안에 있어야 한다. 추천
- * 모듈이 재고 테이블을 직접 고치면 모듈 경계가 무너진다. 그래서 <b>바꾸는 것</b>은 order 가 하고,
+ * <p><b>왜 여기(inventory)에 있나</b>: 재고를 바꾸는 코드는 재고의 소유자(inventory) 안에 있어야 한다. 추천
+ * 모듈이 재고 테이블을 직접 고치면 모듈 경계가 무너진다. 그래서 <b>바꾸는 것</b>은 inventory 가 하고,
  * <b>무엇을 바꿀지(실험 풀)</b>는 부르는 쪽이 id 목록으로 넘긴다 — 풀의 단일 출처는 추천 모듈의
  * {@code ItemPool} 이다.
  *

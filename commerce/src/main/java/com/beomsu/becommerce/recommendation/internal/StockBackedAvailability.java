@@ -1,7 +1,7 @@
 package com.beomsu.becommerce.recommendation.internal;
 
-import com.beomsu.becommerce.order.ExperimentStockChurn;
-import com.beomsu.becommerce.order.StockAvailabilityFacts;
+import com.beomsu.becommerce.inventory.ExperimentStockChurn;
+import com.beomsu.becommerce.inventory.StockAvailabilityFacts;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -17,8 +17,8 @@ import java.util.Set;
  * (E4 리포트 「틀렸던 것」 ②). 이제 확인은 {@link StockAvailabilityFacts} 를 지나 <b>DB 왕복</b>을
  * 한다. 그래서 확인 시점이 곧 <b>지연</b>이 되고, 교환비가 처음으로 숫자로 나온다.
  *
- * <p><b>모듈 경계</b>: 재고는 order 가 소유하므로 이 모듈은 order 루트 포트로만 접근한다
- * ({@code StockAvailabilityFacts} — ADR-018). 재고를 <b>바꾸는</b> 것도 order 가 한다
+ * <p><b>모듈 경계</b>: 재고는 inventory 가 소유하므로 이 모듈은 inventory 루트 포트로만 접근한다
+ * ({@code StockAvailabilityFacts}, ADR-018 · ADR-100). 재고를 <b>바꾸는</b> 것도 inventory 가 한다
  * ({@code ExperimentStockChurn}) — 이 클래스는 읽기만 한다.
  *
  * <p><b>왜 {@code version()} 이 게이트된 빈에 의존하나</b>: "창 안에서 사실이 몇 번 바뀌었나"는

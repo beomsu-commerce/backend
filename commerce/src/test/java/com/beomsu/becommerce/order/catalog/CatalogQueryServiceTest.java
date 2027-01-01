@@ -1,5 +1,6 @@
 package com.beomsu.becommerce.order.catalog;
 
+import com.beomsu.becommerce.inventory.StockLevels;
 import com.beomsu.becommerce.order.internal.OrderException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -11,6 +12,7 @@ import org.springframework.data.domain.Sort;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -35,7 +37,7 @@ class CatalogQueryServiceTest {
 
     private ProductRepository productRepository;
     private CategoryRepository categoryRepository;
-    private StockRepository stockRepository;
+    private StockLevels stockLevels;
     private ProductReviewRepository reviewRepository;
     private FacetCache facetCache;
     private CatalogQueryService service;
@@ -44,7 +46,7 @@ class CatalogQueryServiceTest {
     void setUp() {
         productRepository = mock(ProductRepository.class);
         categoryRepository = mock(CategoryRepository.class);
-        stockRepository = mock(StockRepository.class);
+        stockLevels = mock(StockLevels.class);
         // 리뷰는 기본이 빈 목록(Mockito 의 List 기본값) — 리뷰 계약은 ReviewSyntheticGuardTest 가 본다.
         reviewRepository = mock(ProductReviewRepository.class);
         // 캐시는 **통과시키는 목**으로 둔다 — 이 테스트가 보는 것은 "질의가 올바른 인자로 내려가는가"지
@@ -52,7 +54,7 @@ class CatalogQueryServiceTest {
         facetCache = mock(FacetCache.class);
         when(facetCache.get(anyString(), any()))
                 .thenAnswer(invocation -> ((java.util.function.Supplier<?>) invocation.getArgument(1)).get());
-        service = new CatalogQueryService(productRepository, categoryRepository, stockRepository,
+        service = new CatalogQueryService(productRepository, categoryRepository, stockLevels,
                 reviewRepository, facetCache,
                 new com.beomsu.becommerce.order.catalog.search.LikeProductSearch(productRepository, false));
     }
@@ -229,7 +231,7 @@ class CatalogQueryServiceTest {
                     public boolean ranksByRelevance() { return true; }
                 };
         CatalogQueryService relevance = new CatalogQueryService(productRepository, categoryRepository,
-                stockRepository, reviewRepository, facetCache, engine);
+                stockLevels, reviewRepository, facetCache, engine);
         // DB 는 순서를 모른다 — 1, 3 순서로 돌려주고, 99 는 색인에만 있고 DB 에서 지워진 상품이다
         when(productRepository.findAllById(any()))
                 .thenReturn(List.of(product(1, "하나", 1000, "digital", false), product(3, "셋", 3000, "digital", false)));
@@ -345,7 +347,7 @@ class CatalogQueryServiceTest {
         when(categoryRepository.findAll()).thenReturn(List.of(Category.of("digital", "디지털", "", 1)));
         when(productRepository.search(any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new PageImpl<>(List.of(product(4, "이어버드", 189000, "digital", true))));
-        when(stockRepository.findByProductIdIn(List.of(4L))).thenReturn(List.of(Stock.of(4, 0)));
+        when(stockLevels.quantitiesOf(List.of(4L))).thenReturn(Map.of(4L, 0));
 
         ProductPageView page = service.products(null, null, null, null, null, null, null, "newest", 0, 20);
 
@@ -369,12 +371,27 @@ class CatalogQueryServiceTest {
     void detailTreatsMissingStockAsInStock() {
         when(productRepository.findById(4L)).thenReturn(Optional.of(product(4, "이어버드", 189000, "digital", true)));
         when(categoryRepository.findAll()).thenReturn(List.of(Category.of("digital", "디지털", "", 1)));
-        when(stockRepository.findById(4L)).thenReturn(Optional.empty());
+        when(stockLevels.quantityOf(4L)).thenReturn(Optional.empty());
 
         ProductDetailView detail = service.product(4L);
 
         assertThat(detail.categoryName()).isEqualTo("디지털");
         assertThat(detail.description()).isEqualTo("설명");
         assertThat(detail.inStock()).isTrue();
+    }
+
+    @Test
+    @DisplayName("목록과 id 묶음: 재고 행이 없는 상품은 있음으로 본다")
+    void listAndIdsTreatMissingStockAsInStock() {
+        when(categoryRepository.findAll()).thenReturn(List.of(Category.of("digital", "디지털", "", 1)));
+        when(productRepository.search(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(new PageImpl<>(List.of(product(4, "이어버드", 189000, "digital", true))));
+        when(stockLevels.quantitiesOf(List.of(4L))).thenReturn(Map.of());
+
+        ProductPageView page = service.products(null, null, null, null, null, null, null, "newest", 0, 20);
+
+        assertThat(page.items()).hasSize(1);
+        assertThat(page.items().get(0).inStock()).isTrue();
+        assertThat(service.idsInStock(List.of(4L))).containsExactly(4L);
     }
 }

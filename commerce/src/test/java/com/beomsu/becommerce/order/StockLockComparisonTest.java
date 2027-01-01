@@ -1,6 +1,5 @@
 package com.beomsu.becommerce.order;
 
-import com.beomsu.becommerce.order.catalog.StockDeductionService;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -15,7 +14,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * 재고 차감 락 3종 동시성 비교 — 실제 스레드로 두들겨 정합성과 성능을 실측한다.
  *
- * <p>{@link StockDeductionService}의 세 전략(조건부 UPDATE / 비관적 락 / 낙관적 락)에 대응하는 SQL을
+ * <p>{@code StockDeductionService}의 세 전략(조건부 UPDATE / 비관적 락 / 낙관적 락)에 대응하는 SQL을
  * H2 인메모리 DB에서 {@value #THREADS}개 스레드로 동시에 실행한다. Docker·Spring 부팅 없이 수초 안에
  * 끝나므로 CI에서 결정적으로 돌릴 수 있다.
  *

@@ -1,4 +1,4 @@
-package com.beomsu.becommerce.order.catalog;
+package com.beomsu.becommerce.inventory.internal;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -60,7 +60,8 @@ public class StockReservation {
         this.updatedAt = now;
     }
 
-    static StockReservation reserve(String orderNo, long productId, int quantity, Instant now) {
+    // 모듈 루트의 StockReservationService 가 부르므로 public 이다
+    public static StockReservation reserve(String orderNo, long productId, int quantity, Instant now) {
         return new StockReservation(orderNo, productId, quantity, now);
     }
 }

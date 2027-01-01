@@ -3,6 +3,7 @@
 - 상태: 채택
 - 날짜: 2026-09-19
 - 관련: `CatalogController`, `CatalogQueryService`, `Product`, `Category`, `V53`·`V54`, [ADR-017](ADR-017-aggregate-boundaries.md), [ADR-010](ADR-010-what-not-to-build.md)
+- 변경: 2027-01-01 재고는 `inventory` 모듈로 옮김. 상품은 `order`에 남음. [ADR-100](ADR-100-catalog-and-inventory-modules.md)
 
 ## 맥락
 

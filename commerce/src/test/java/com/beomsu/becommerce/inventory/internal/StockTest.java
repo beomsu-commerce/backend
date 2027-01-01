@@ -1,6 +1,6 @@
-package com.beomsu.becommerce.order.catalog;
+package com.beomsu.becommerce.inventory.internal;
 
-import com.beomsu.becommerce.order.internal.OrderException;
+import com.beomsu.becommerce.inventory.InventoryException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -35,8 +35,8 @@ class StockTest {
         Stock stock = Stock.of(100L, 2);
 
         assertThatThrownBy(() -> stock.deduct(3))
-                .isInstanceOf(OrderException.class)
-                .satisfies(e -> assertThat(((OrderException) e).code()).isEqualTo("OUT_OF_STOCK"));
+                .isInstanceOf(InventoryException.class)
+                .satisfies(e -> assertThat(((InventoryException) e).code()).isEqualTo("OUT_OF_STOCK"));
         assertThat(stock.getQuantity()).isEqualTo(2); // 실패 시 차감되지 않는다
     }
 
@@ -46,8 +46,8 @@ class StockTest {
         Stock stock = Stock.of(100L, 10);
 
         assertThatThrownBy(() -> stock.deduct(-5))
-                .isInstanceOf(OrderException.class)
-                .satisfies(e -> assertThat(((OrderException) e).code()).isEqualTo("INVALID_REQUEST"));
+                .isInstanceOf(InventoryException.class)
+                .satisfies(e -> assertThat(((InventoryException) e).code()).isEqualTo("INVALID_REQUEST"));
         assertThat(stock.getQuantity()).isEqualTo(10); // 늘어나지 않는다
     }
 }

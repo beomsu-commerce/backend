@@ -1,5 +1,6 @@
 package com.beomsu.becommerce.order.internal;
 
+import com.beomsu.becommerce.inventory.InventoryException;
 import com.beomsu.becommerce.order.recovery.OrderExpiryService;
 import com.beomsu.becommerce.payment.pg.PgApproveResult;
 import com.beomsu.becommerce.testsupport.SharedContainers;
@@ -67,8 +68,8 @@ class StockReservationAtOrderIntegrationTest extends StockReservationTestSupport
         order(user(), p);
 
         assertThatThrownBy(() -> order(user(), p))
-                .isInstanceOf(OrderException.class)
-                .satisfies(e -> assertThat(((OrderException) e).code()).isEqualTo("OUT_OF_STOCK"));
+                .isInstanceOf(InventoryException.class)
+                .satisfies(e -> assertThat(((InventoryException) e).code()).isEqualTo("OUT_OF_STOCK"));
         assertThat(stock(p)).isZero();
     }
 

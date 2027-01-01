@@ -3,7 +3,7 @@ package com.beomsu.becommerce.order.internal;
 import com.beomsu.becommerce.shared.AppClock;
 
 import com.beomsu.becommerce.order.OrderCouponSubsidyChangedEvent;
-import com.beomsu.becommerce.order.catalog.StockDeductionService;
+import com.beomsu.becommerce.inventory.StockDeductionService;
 import com.beomsu.becommerce.order.internal.RefundAllocator.RefundAllocation;
 import com.beomsu.becommerce.payment.CustomerCancelHook;
 import com.beomsu.becommerce.payment.PaymentService;

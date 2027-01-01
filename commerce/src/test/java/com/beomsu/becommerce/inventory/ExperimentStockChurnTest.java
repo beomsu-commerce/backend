@@ -1,7 +1,7 @@
-package com.beomsu.becommerce.order;
+package com.beomsu.becommerce.inventory;
 
-import com.beomsu.becommerce.order.catalog.Stock;
-import com.beomsu.becommerce.order.catalog.StockRepository;
+import com.beomsu.becommerce.inventory.internal.Stock;
+import com.beomsu.becommerce.inventory.internal.StockRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

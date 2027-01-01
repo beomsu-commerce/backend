@@ -1,6 +1,6 @@
 package com.beomsu.becommerce.order.recovery;
 
-import com.beomsu.becommerce.order.catalog.StockReservationService;
+import com.beomsu.becommerce.inventory.StockReservationService;
 import org.springframework.data.domain.Pageable;
 
 import com.beomsu.becommerce.order.internal.OrderStatus;

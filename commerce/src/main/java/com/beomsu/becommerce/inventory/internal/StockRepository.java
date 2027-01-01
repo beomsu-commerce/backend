@@ -1,4 +1,4 @@
-package com.beomsu.becommerce.order.catalog;
+package com.beomsu.becommerce.inventory.internal;
 
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -12,8 +12,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
-// 하위 패키지가 같은 모듈 안에서 참조하므로 public 이다. 모듈 밖 접근은 package-private 이 아니라
-// ModularityTests 의 allowedDependencies 가 막는다(ProductRepository 와 같은 규칙).
+// 모듈 루트의 서비스가 참조하므로 public 이다. 모듈 밖 접근은 ModularityTests 가 막는다(ADR-018)
 public interface StockRepository extends JpaRepository<Stock, Long> {
 
     /** 여러 상품의 재고를 한 번에 — 목록 화면의 품절 표시용(N+1 방지). */

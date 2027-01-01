@@ -1,7 +1,7 @@
 package com.beomsu.becommerce.recommendation;
 
 import com.beomsu.becommerce.testsupport.SharedContainers;
-import com.beomsu.becommerce.order.StockAvailabilityFacts;
+import com.beomsu.becommerce.inventory.StockAvailabilityFacts;
 import com.beomsu.becommerce.recommendation.internal.ItemPool;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;

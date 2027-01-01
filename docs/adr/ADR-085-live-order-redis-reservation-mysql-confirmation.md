@@ -10,6 +10,7 @@
   [ADR-018](ADR-018-module-internal-packages.md)(모듈 내부 패키지),
   [ADR-080](ADR-080-media-gradle-submodule.md)(media Gradle 서브모듈),
   [ADR-084](ADR-084-live-pin-sync-via-program-date-time.md)(R8·R9 고정)
+- 변경: 2027-01-01 `StockReservationService`는 `order` 내부에서 `inventory` 모듈로 옮김. [ADR-100](ADR-100-catalog-and-inventory-modules.md)
 
 ## 요약
 

@@ -1,5 +1,6 @@
 package com.beomsu.becommerce.order.internal;
 
+import com.beomsu.becommerce.inventory.InventoryException;
 import com.beomsu.becommerce.order.OrderCouponSubsidyChangedEvent;
 import com.beomsu.becommerce.order.recovery.ForceCancelDelivery;
 import com.beomsu.becommerce.payment.PaymentForceCanceledEvent;
@@ -631,7 +632,7 @@ abstract class OrderAfterForceCancelScenarios {
         Paid p = closed();
         jdbc.update("delete from stock where product_id = ?", p.productId());
 
-        assertCode(() -> stockCheckService.decide(checkId(p), "RESTORED", "admin1"), "STOCK_CHECK_RESTORE_FAILED");
+        assertInventoryCode(() -> stockCheckService.decide(checkId(p), "RESTORED", "admin1"), "STOCK_CHECK_RESTORE_FAILED");
 
         assertThat(checks(p)).containsExactly("PENDING");
         assertThat(decidedBy(p)).isNull();
@@ -1027,6 +1028,11 @@ abstract class OrderAfterForceCancelScenarios {
     static void assertCode(ThrowingWork work, String code) {
         assertThatThrownBy(work::run)
                 .isInstanceOfSatisfying(OrderException.class, e -> assertThat(e.code()).isEqualTo(code));
+    }
+
+    static void assertInventoryCode(ThrowingWork work, String code) {
+        assertThatThrownBy(work::run)
+                .isInstanceOfSatisfying(InventoryException.class, e -> assertThat(e.code()).isEqualTo(code));
     }
 
     interface ThrowingWork {

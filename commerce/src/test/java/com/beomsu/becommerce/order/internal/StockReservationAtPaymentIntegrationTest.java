@@ -1,5 +1,6 @@
 package com.beomsu.becommerce.order.internal;
 
+import com.beomsu.becommerce.inventory.InventoryException;
 import com.beomsu.becommerce.payment.PaymentStatus;
 import com.beomsu.becommerce.payment.pg.PgApproveResult;
 import com.beomsu.becommerce.testsupport.SharedContainers;
@@ -85,8 +86,8 @@ class StockReservationAtPaymentIntegrationTest extends StockReservationTestSuppo
         pay(first, u1, "pk-" + UUID.randomUUID());
 
         assertThatThrownBy(() -> pay(second, u2, "pk-" + UUID.randomUUID()))
-                .isInstanceOf(OrderException.class)
-                .satisfies(e -> assertThat(((OrderException) e).code()).isEqualTo("OUT_OF_STOCK"));
+                .isInstanceOf(InventoryException.class)
+                .satisfies(e -> assertThat(((InventoryException) e).code()).isEqualTo("OUT_OF_STOCK"));
 
         assertThat(orderStatus(second)).isEqualTo("PENDING_PAYMENT");
         assertThat(payments(second)).isZero();
@@ -151,7 +152,7 @@ class StockReservationAtPaymentIntegrationTest extends StockReservationTestSuppo
                     if (pay(orders.get(k), users.get(k)[0], "pk-" + UUID.randomUUID()).orderStatus() == OrderStatus.PAID) {
                         paid.incrementAndGet();
                     }
-                } catch (OrderException e) {
+                } catch (InventoryException e) {
                     if ("OUT_OF_STOCK".equals(e.code())) {
                         soldOut.incrementAndGet();
                     } else {

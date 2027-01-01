@@ -109,6 +109,7 @@ PG 장애 격리, 결과 모르는 결제의 확정, 결제 정합성
 | [047](ADR-047-cdc-for-activity-not-outbox.md) | CDC 는 활동 로그에 쓰고, 아웃박스 릴레이는 그대로 폴링으로 둔다 | 채택 |
 | [049](ADR-049-repo-layout-by-area.md) | 저장소를 영역으로 나누되, 같이 쓰는 것은 루트에 둔다 | 채택 |
 | [080](ADR-080-media-gradle-submodule.md) | media를 별도 Gradle 모듈로 떼면서 순환을 막는 법 | 채택 |
+| [100](ADR-100-catalog-and-inventory-modules.md) | 상품과 재고를 주문에서 꺼내 모듈 둘로 둔다 | 채택 |
 
 ## 장애 대응 비교 실험
 

@@ -1,7 +1,7 @@
-package com.beomsu.becommerce.order;
+package com.beomsu.becommerce.inventory;
 
-import com.beomsu.becommerce.order.catalog.Stock;
-import com.beomsu.becommerce.order.catalog.StockRepository;
+import com.beomsu.becommerce.inventory.internal.Stock;
+import com.beomsu.becommerce.inventory.internal.StockRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,10 +14,9 @@ import java.util.stream.Collectors;
 /**
  * 재고가 <b>다른 모듈에 내주는 가용성 사실</b> (ADR-018).
  *
- * <p><b>왜 이 클래스가 있나</b>: 재고({@link Stock}·{@code StockRepository})는 {@code order.catalog}
- * 안에 있고 그 패키지는 order 모듈의 <b>내부</b>다. 다른 모듈이 직접 import하면
- * {@code ModularityTests}가 경계 침투로 잡는다. 그래서 order 도메인이 <b>무엇을 남에게 보여줄지
- * 스스로 정해</b> 읽기 전용으로만 노출한다 — {@link ProductCatalogFacts}와 같은 이유, 같은 방식이다.
+ * <p><b>왜 이 클래스가 있나</b>: 재고({@link Stock}·{@code StockRepository})는 inventory 모듈의
+ * <b>내부</b>다. 다른 모듈이 직접 import하면 {@code ModularityTests}가 경계 침투로 잡는다. 그래서 재고가
+ * <b>무엇을 남에게 보여줄지 스스로 정해</b> 읽기 전용으로만 노출한다(ADR-100).
  *
  * <p><b>왜 {@code CatalogQueryService.idsInStock}을 재사용하지 않는가</b>: 그쪽은 <b>화면용</b>이라
  * "재고 행이 없으면 있는 것으로 본다"(fail-open) — 시드가 없는 상품을 품절로 보이게 하지 않으려는
@@ -26,7 +25,7 @@ import java.util.stream.Collectors;
  * 제약 확인이 조용히 무력해진다. 두 규칙은 용도가 달라 하나로 합칠 수 없다 — 그래서 포트를 나눴다.
  *
  * <p><b>읽기 표면이 좁은 이유</b>: 남에게 필요한 것은 "이 중 지금 팔 수 없는 것" 하나다. 상품명·가격
- * 같은 것은 {@link ProductCatalogFacts}가 따로 내준다 — 필요 이상을 내주면 계약이 이유 없이 넓어진다.
+ * 같은 것은 상품 쪽 {@code ProductCatalogFacts}가 따로 내준다. 필요 이상을 내주면 계약이 이유 없이 넓어진다.
  */
 @Service
 public class StockAvailabilityFacts {

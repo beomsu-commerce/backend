@@ -99,8 +99,8 @@ class IncidentLogCaptureTest {
     @Test
     @DisplayName("RACE_CONDITION — 실제 MySQL 에서 데드락을 낸다")
     void captureDeadlock() throws Exception {
-        var org = (Logger) LoggerFactory.getLogger("com.beomsu.becommerce.order.catalog.StockDeductionService");
-        var appender = attach("com.beomsu.becommerce.order.catalog.StockDeductionService");
+        var org = (Logger) LoggerFactory.getLogger("com.beomsu.becommerce.inventory.StockDeductionService");
+        var appender = attach("com.beomsu.becommerce.inventory.StockDeductionService");
 
         try (HikariDataSource ds = pool(4, 5_000)) {
             try (Connection c = ds.getConnection(); var st = c.createStatement()) {
@@ -295,8 +295,8 @@ class IncidentLogCaptureTest {
     @Test
     @DisplayName("RACE_CONDITION — 낙관적 락 재시도를 실제로 소진시킨다")
     void captureOptimisticRetryExhausted() throws Exception {
-        var log = (Logger) LoggerFactory.getLogger("com.beomsu.becommerce.order.catalog.StockDeductionService");
-        var appender = attach("com.beomsu.becommerce.order.catalog.StockDeductionService");
+        var log = (Logger) LoggerFactory.getLogger("com.beomsu.becommerce.inventory.StockDeductionService");
+        var appender = attach("com.beomsu.becommerce.inventory.StockDeductionService");
 
         try (HikariDataSource ds = pool(8, 5_000)) {
             try (Connection c = ds.getConnection(); var st = c.createStatement()) {
