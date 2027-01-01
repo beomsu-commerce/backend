@@ -113,3 +113,4 @@
 - media의 `integrationTest`(Spring Modulith 변경 기반 선택)는 다시 보지 않음
   → `tools/ci_modulith_scope.py`가 media 쪽 변경을 어떻게 범위로 잡는지는 확인하지 않음
   → 이 저장소의 `integrationTest`는 이번 변경이 건드리지 않는 commerce 전용 태스크이기 때문
+  → #611에서 확인: Modulith는 `commerce/` 밖의 변경을 버림. `media/src/main/`이나 `media/build.gradle`이 바뀌면 통합 테스트를 전부 돌림
