@@ -30,12 +30,15 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.listener.CommonErrorHandler;
+import org.springframework.util.backoff.BackOffExecution;
 
 /**
  * 색인기를 실제 리스너 컨테이너와 오류 처리기로 돌린다(#615). 브로커는 {@link MockConsumer}, 엔진은 대역 HTTP 서버다.
@@ -44,10 +47,12 @@ import org.springframework.kafka.listener.CommonErrorHandler;
 class EngineIndexerRetryTest {
 
     private static final TopicPartition PARTITION = new TopicPartition("catalog.change", 0);
+    private static final String OK = "{\"errors\":false,\"items\":[]}";
     private static final Pattern ID = Pattern.compile("\\{\"index\":\\{[^}]*\"_id\":\"(\\d+)\"");
 
     /** bulk 본문을 받아 상태 코드를 정한다. 200 이면 본문의 문서를 반영한 것으로 적는다. */
     private volatile Function<String, Integer> engine = body -> 200;
+    private volatile String answer = OK;
     private final Set<String> applied = ConcurrentHashMap.newKeySet();
     private final AtomicInteger requests = new AtomicInteger();
     private final Map<TopicPartition, Long> committed = new ConcurrentHashMap<>();
@@ -82,10 +87,10 @@ class EngineIndexerRetryTest {
             if (status == 200) {
                 ID.matcher(body).results().forEach(m -> applied.add(m.group(1)));
             }
-            byte[] answer = "{\"errors\":false,\"items\":[]}".getBytes(StandardCharsets.UTF_8);
+            byte[] bytes = answer.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
-            exchange.sendResponseHeaders(status, answer.length);
-            exchange.getResponseBody().write(answer);
+            exchange.sendResponseHeaders(status, bytes.length);
+            exchange.getResponseBody().write(bytes);
             exchange.close();
         });
         server.start();
@@ -194,9 +199,35 @@ class EngineIndexerRetryTest {
     }
 
     @Test
-    @DisplayName("문서 하나 때문에 요청 전체가 400 이면 그 문서만 세고 넘긴다")
-    void oneBadDocumentDoesNotBlockTheRest() {
-        engine = body -> body.contains("\"_id\":\"3\"") ? 400 : 200;
+    @DisplayName("재시도에는 횟수와 시간의 끝이 없고 간격은 30초를 넘지 않는다")
+    void retriesForever() {
+        BackOffExecution retries = EngineIndexer.retryBackOff().start();
+
+        for (int i = 0; i < 100_000; i++) {
+            assertThat(retries.nextBackOff()).isNotEqualTo(BackOffExecution.STOP).isBetween(1_000L, 30_000L);
+        }
+    }
+
+    @Test
+    @DisplayName("답의 모양이 달라 난 예외도 다시 시도하고, 읽지 못한 키는 재시도해도 한 번만 센다")
+    void unexpectedAnswerIsRetriedAndCountedOnce() {
+        answer = "{\"errors\":true,\"items\":{}}";               // 목록이 아니라 ClassCastException 이 난다
+        app().run(context -> {
+            publish(context, "1", "not-a-number", "3");
+            await().until(() -> requests.get() > 1);
+            assertThat(committed).isEmpty();
+            answer = OK;
+
+            await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(committed).containsEntry(PARTITION, 3L));
+            assertThat(registry.counter("catalog.search.indexer.rejected").count()).isEqualTo(1.0);
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {400, 413})
+    @DisplayName("문서 하나 때문에 요청 전체가 거절되면 그 문서만 세고 넘긴다")
+    void oneBadDocumentDoesNotBlockTheRest(int status) {
+        engine = body -> body.contains("\"_id\":\"3\"") ? status : 200;
         app().run(context -> {
             publish(context, "1", "2", "3", "4", "5");
 

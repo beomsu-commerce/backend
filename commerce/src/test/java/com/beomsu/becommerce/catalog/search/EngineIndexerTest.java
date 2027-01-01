@@ -105,11 +105,14 @@ class EngineIndexerTest {
     }
 
     @Test
-    @DisplayName("200 이어도 본문이 비었거나 읽지 못하면 반영한 것으로 치지 않는다")
+    @DisplayName("200 이어도 본문이 비었거나 bulk 답이 아니면 반영한 것으로 치지 않는다")
     void unreadableAnswerThrows() {
         server.expect(requestTo("http://es/_bulk")).andRespond(withSuccess("", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://es/_bulk")).andRespond(withSuccess(
+                "{\"message\":\"maintenance\"}", MediaType.APPLICATION_JSON));
         server.expect(requestTo("http://es/_bulk")).andRespond(withSuccess("<html>", MediaType.TEXT_HTML));
 
+        assertThatThrownBy(() -> indexer.on(change(7))).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> indexer.on(change(7))).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> indexer.on(change(7))).isInstanceOf(RestClientException.class);
     }

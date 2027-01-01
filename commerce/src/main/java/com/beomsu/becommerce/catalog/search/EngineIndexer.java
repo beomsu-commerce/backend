@@ -32,6 +32,7 @@ import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.listener.RetryListener;
 import org.springframework.stereotype.Component;
+import org.springframework.util.backoff.BackOff;
 import org.springframework.util.backoff.ExponentialBackOff;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
@@ -114,12 +115,10 @@ class EngineIndexer {
     /**
      * 던져진 묶음은 성공할 때까지 간격을 늘려 다시 보낸다. 그동안 오프셋은 그대로다. 기본 오류 처리기는 쉬지 않고 10번
      * 보낸 뒤 넘어가, 엔진이 잠깐 끊긴 사이의 변경을 잃었다(#615). 기다리는 동안에도 컨테이너가 파티션을 멈춘 채 poll 하고,
-     * 가장 긴 간격이 {@code max.poll.interval.ms}(기본 5분)보다 짧아 재조정이 나지 않는다.
+     * 가장 긴 간격이 {@code max.poll.interval.ms}(기본 5분)보다 짧아 기다리는 것 때문에 재조정이 나지는 않는다.
      */
     private static DefaultErrorHandler retryUntilApplied() {
-        ExponentialBackOff backOff = new ExponentialBackOff(RETRY_FIRST_MS, 2);
-        backOff.setMaxInterval(RETRY_MAX_MS);
-        DefaultErrorHandler handler = new DefaultErrorHandler(backOff);
+        DefaultErrorHandler handler = new DefaultErrorHandler(retryBackOff());
         handler.setClassifications(Map.of(), true);          // 예외 종류를 가려 넘기지 않는다. 버릴 것은 리스너가 고른다
         handler.setRetryListeners(new RetryListener() {
             @Override
@@ -134,6 +133,13 @@ class EngineIndexer {
             }
         });
         return handler;
+    }
+
+    /** 횟수와 전체 시간에 끝을 두지 않는다. 끝이 있으면 그 뒤의 변경을 다시 잃는다. */
+    static BackOff retryBackOff() {
+        ExponentialBackOff backOff = new ExponentialBackOff(RETRY_FIRST_MS, 2);
+        backOff.setMaxInterval(RETRY_MAX_MS);
+        return backOff;
     }
 
     @KafkaListener(topics = "${app.catalog.search.cdc.topic:catalog.change}",
@@ -210,10 +216,10 @@ class EngineIndexer {
             refused.addAll(send(actions.subList(half, actions.size())));
             return refused;
         }
-        if (res == null) {
-            throw new IllegalStateException("색인 bulk 응답 본문이 비었다");
+        if (res == null || !(res.get("errors") instanceof Boolean errors)) {
+            throw new IllegalStateException("색인 bulk 의 답이 아니다: " + res);
         }
-        return Boolean.TRUE.equals(res.get("errors")) ? checkItems((List<?>) res.get("items")) : List.of();
+        return errors ? checkItems((List<?>) res.get("items")) : List.of();
     }
 
     /** 다시 보내면 나을 실패가 있으면 던지고, 문서 자체가 거절된 것은 모아 돌려준다. */
