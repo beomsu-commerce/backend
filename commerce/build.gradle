@@ -234,6 +234,7 @@ tasks.register('integrationTest', Test) {
     // Spring Modulith 의 변경 기반 선택(#278). 확장은 JUnit 자동 감지로 들어오므로 이 태스크에서만 켠다.
     // git 이 본 변경(커밋 안 한 것 · 푸시 안 한 커밋, 또는 reference-commit 이후)이 닿지 않는 모듈의 테스트는 건너뛴다.
     // 클래스패스 리소스(application.yml · 마이그레이션)나 빌드 파일이 바뀌면 전부 돈다.
+    // 단 Modulith 는 commerce/ 안의 변경만 본다. media/ 와 루트 빌드 파일 등은 CI 가 tools/ci_modulith_scope.py 로 가린다(#611).
     systemProperty 'junit.jupiter.extensions.autodetection.enabled', 'true'
     // 테스트 서버를 127.0.0.1 에 바인드한다(#479). 와일드카드에 바인드하면 같은 포트를 127.0.0.1 로 잡은 다른 프로세스가
     // localhost 요청을 가져가, 앱에 없는 404 가 돌아온다. 같은 주소에 바인드하면 포트가 겹칠 때 기동이 실패로 드러난다

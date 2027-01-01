@@ -1,4 +1,4 @@
-package com.beomsu.becommerce.payment.integration;
+package com.beomsu.becommerce.order.integration;
 
 import com.beomsu.becommerce.testsupport.SharedContainers;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -40,6 +40,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * DB에는 {@code PENDING_PAYMENT/IN_PROGRESS}로 남던</b> 회귀를 잡지 못했다(saveAndFlush로 수정).
  * 이 테스트는 HTTP <b>응답</b>이 아니라, {@link JdbcTemplate}로 테이블을 <b>직접 재조회</b>해
  * 상태가 실제로 DB에 확정됐는지 단언한다 — 목이 흉내 낼 수 없는 실 영속 계층을 실 MySQL로 지킨다.
+ *
+ * <p><b>왜 {@code order} 시험 패키지에 있나</b>: 주문 API로 주문을 만들어 결제까지 지난다. Spring Modulith 는
+ * 시험이 놓인 모듈과 그 모듈이 기대는 모듈이 바뀔 때만 시험을 고른다. {@code order} 에 두면 {@code order} 와
+ * {@code payment} 어느 쪽을 고쳐도 돈다(#611).
  */
 @Tag("integration")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
