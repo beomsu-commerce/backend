@@ -27,15 +27,6 @@ final class EngineQuery {
         return fields;
     }
 
-    /**
-     * 브랜드 칸에 따로 더하는 절(#631).
-     *
-     * @param text     브랜드 칸에 맞춰 볼 말. 알아본 브랜드 이름이거나 검색어 전체
-     * @param allTerms 모든 단어가 맞아야 하는가(알아본 브랜드) 하나라도 맞으면 되는가(검색어 전체)
-     */
-    record BrandClause(String text, boolean allTerms, float boost) {
-    }
-
     /** 정확 일치 절의 가중치. 퍼지 절보다 무겁게 둔다 — 아래 {@link #searchBody} 참고. */
     static final float EXACT_BOOST = 3.0f;
 

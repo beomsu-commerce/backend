@@ -7,6 +7,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 import org.apache.lucene.analysis.Analyzer;
 import org.apache.lucene.analysis.TokenStream;
 import org.apache.lucene.analysis.en.EnglishAnalyzer;
@@ -63,14 +64,7 @@ public class LuceneProductSearch implements ProductSearch, AutoCloseable {
 
     /** 색인할 한 행. 필터 필드는 검색어와 함께 거는 필터·패싯에 쓴다(#244). 재고는 색인 시점 값이다. */
     public record Doc(long productId, String name, String productType, String description,
-                      String categoryCode, String subcategoryCode, String colourCode, long price, boolean inStock,
-                      String brand) {
-
-        /** 브랜드 없는 행. */
-        public Doc(long productId, String name, String productType, String description,
-                   String categoryCode, String subcategoryCode, String colourCode, long price, boolean inStock) {
-            this(productId, name, productType, description, categoryCode, subcategoryCode, colourCode, price, inStock, null);
-        }
+                      String categoryCode, String subcategoryCode, String colourCode, long price, boolean inStock) {
 
         /** 텍스트만 있는 행(필터 필드 없음). */
         public Doc(long productId, String name, String productType, String description) {
@@ -91,15 +85,16 @@ public class LuceneProductSearch implements ProductSearch, AutoCloseable {
     private final IndexWriter writer;
     private final SearcherManager searchers;
     private final long buildMillis;
-    /** 브랜드 칸을 색인에 넣는가. 끄면 색인과 점수가 브랜드가 없던 때와 같다. */
-    private final boolean indexBrand;
+    private final BiConsumer<Long, Document> extraFields;
 
     public LuceneProductSearch(Iterable<Doc> docs) {
-        this(docs, false);
+        this(docs, (productId, document) -> {
+        });
     }
 
-    LuceneProductSearch(Iterable<Doc> docs, boolean indexBrand) {
-        this.indexBrand = indexBrand;
+    /** 측정이 상품마다 칸을 더해 같은 질의와 견줄 때 쓴다(#631). 앱은 쓰지 않는다. */
+    LuceneProductSearch(Iterable<Doc> docs, BiConsumer<Long, Document> extraFields) {
+        this.extraFields = extraFields;
         long started = System.nanoTime();
         try {
             this.writer = new IndexWriter(directory, new IndexWriterConfig(analyzer));
@@ -123,15 +118,13 @@ public class LuceneProductSearch implements ProductSearch, AutoCloseable {
         d.add(new TextField("name", nullToEmpty(doc.name()), Field.Store.NO));
         d.add(new TextField("product_type", nullToEmpty(doc.productType()), Field.Store.NO));
         d.add(new TextField("description", nullToEmpty(doc.description()), Field.Store.NO));
-        if (indexBrand) {
-            d.add(new TextField("brand", BrandDictionary.normalize(doc.brand()), Field.Store.NO));
-        }
         keyword(d, "category_code", doc.categoryCode(), false);
         keyword(d, "subcategory_code", doc.subcategoryCode(), false);
         keyword(d, "colour_code", doc.colourCode(), true);
         keyword(d, "product_type_kw", doc.productType(), true);
         d.add(new LongPoint("price", doc.price()));
         d.add(new StringField("in_stock", doc.inStock() ? "1" : "0", Field.Store.NO));
+        extraFields.accept(doc.productId(), d);
         return d;
     }
 
@@ -196,34 +189,7 @@ public class LuceneProductSearch implements ProductSearch, AutoCloseable {
         return page(q, page, size);
     }
 
-    /** 브랜드 절을 더한 검색(#631). 색인에 브랜드를 넣은 경우에만 뜻이 있다. */
-    SearchPage search(String query, List<EngineQuery.BrandClause> brands, int page, int size) {
-        Query q = toQuery(query, brands);
-        return q == null ? SearchPage.empty() : page(q, page, size);
-    }
-
-    /** {@link #toQuery(String)} 에 브랜드 점수를 따로 더한다. 절이 없으면 같은 질의다. */
-    Query toQuery(String text, List<EngineQuery.BrandClause> brands) {
-        Query base = toQuery(text);
-        if (base == null || brands.isEmpty()) {
-            return base;
-        }
-        BooleanQuery.Builder all = new BooleanQuery.Builder().add(base, BooleanClause.Occur.SHOULD);
-        for (EngineQuery.BrandClause brand : brands) {
-            BooleanQuery.Builder terms = new BooleanQuery.Builder();
-            List<String> analyzed = analyze("brand", brand.text());
-            for (String term : analyzed) {
-                terms.add(new TermQuery(new Term("brand", term)),
-                        brand.allTerms() ? BooleanClause.Occur.MUST : BooleanClause.Occur.SHOULD);
-            }
-            if (!analyzed.isEmpty()) {
-                all.add(new BoostQuery(terms.build(), brand.boost()), BooleanClause.Occur.SHOULD);
-            }
-        }
-        return all.build();
-    }
-
-    private SearchPage page(Query q, int page, int size) {
+    SearchPage page(Query q, int page, int size) {
         return withSearcher(searcher -> {
             // 동점을 내부 문서 번호로 두면 가격·재고만 바뀐 문서도 갈아 끼울 때 번호가 바뀌어 순서가 흔들린다(#258)
             TopDocs top = searcher.search(q, (page + 1) * size, RELEVANCE_THEN_ID);
@@ -373,7 +339,7 @@ public class LuceneProductSearch implements ProductSearch, AutoCloseable {
                 .build();
     }
 
-    private List<String> analyze(String field, String text) {
+    List<String> analyze(String field, String text) {
         List<String> terms = new ArrayList<>();
         try (TokenStream ts = analyzer.tokenStream(field, text)) {
             CharTermAttribute attr = ts.addAttribute(CharTermAttribute.class);

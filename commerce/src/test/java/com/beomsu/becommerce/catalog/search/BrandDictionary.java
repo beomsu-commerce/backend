@@ -10,7 +10,8 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * 검색어에 브랜드가 들었는지 알아본다(#631). 쓰는 것은 검색어 글자와 색인 대상 상품의 브랜드·상품명뿐이다.
+ * 검색어에 브랜드가 들었는지 알아본다(#631). 사람 판정 평가에서 기준을 넘지 못해 앱에는 넣지 않았다(ADR-101).
+ * 쓰는 것은 검색어 글자와 색인 대상 상품의 브랜드·상품명뿐이다.
  *
  * <p>{@code ring} · {@code tops} 같은 일반어도 브랜드 이름일 수 있다. 상품명에 그 말이 든 상품 가운데 그 브랜드의 상품이
  * 차지하는 비율이 낮으면 일반어로 보고 거른다.
@@ -25,6 +26,10 @@ final class BrandDictionary {
      * @param minTitleShare 상품명에 그 말이 든 상품 가운데 그 브랜드 상품의 비율 하한. 상품명에 한 번도 안 나오면 1 로 본다
      */
     record Rules(int minProducts, int minLength, double minTitleShare) {
+    }
+
+    /** 상품 한 행에서 알아보기에 쓰는 것. */
+    record Item(String name, String brand) {
     }
 
     /** 이보다 긴 브랜드 이름은 찾지 않는다. */
@@ -44,15 +49,15 @@ final class BrandDictionary {
     }
 
     /** 상품을 두 번 훑는다. 처음에 브랜드를 모으고, 다음에 상품명에 그 이름이 얼마나 나오는지 센다. */
-    static BrandDictionary of(Iterable<LuceneProductSearch.Doc> docs) {
+    static BrandDictionary of(Iterable<Item> items) {
         BrandDictionary d = new BrandDictionary();
-        for (LuceneProductSearch.Doc doc : docs) {
+        for (Item doc : items) {
             String brand = normalize(doc.brand());
             if (!brand.isEmpty() && !"unknown".equals(brand)) {
                 d.brands.computeIfAbsent(brand, k -> new Stats()).products++;
             }
         }
-        for (LuceneProductSearch.Doc doc : docs) {
+        for (Item doc : items) {
             String[] words = normalize(doc.name()).split(" ");
             Set<String> seen = new HashSet<>();
             for (int i = 0; i < words.length; i++) {

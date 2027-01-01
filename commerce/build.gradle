@@ -333,6 +333,12 @@ tasks.register('printRuntimeClasspath') {
     doLast { println sourceSets.main.runtimeClasspath.asPath }
 }
 
+// 시험 소스에 둔 측정 프로그램을 따로 돌릴 때(#631, tools/run-search-esci.sh)
+tasks.register('printTestRuntimeClasspath') {
+    dependsOn 'testClasses'
+    doLast { println sourceSets.test.runtimeClasspath.asPath }
+}
+
 // 성능 실측 — 인프라 초기화부터 리포트까지 한 번에. 누구나 같은 절차로 다시 잴 수 있게 한다.
 //
 // 이 저장소의 성능 수치는 한 번 틀렸었다(닫힌 루프로 재서 용량을 과소평가). 그 외에도

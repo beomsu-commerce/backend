@@ -9,14 +9,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 import org.apache.lucene.search.IndexSearcher;
 import org.apache.lucene.search.Query;
@@ -29,8 +27,6 @@ import org.apache.lucene.search.Query;
  *        scale    catalog.tsv queries.json out.json     # 색인 시간·크기·p95(동시성 10)
  *   ...    matches  catalog.tsv queries.json out.json     # 쿼리마다 필터 없는 전체 일치 집합(정답 계산용)
  *   ...    rank     catalog.tsv queries.json out.json     # 쿼리마다 상위 10개 id(#631, 사람 판정과 맞춤)
- *   ...    rank     catalog.tsv queries.json out.json grid.json   # 브랜드 기준·가중치 조합마다(#631)
- *   ...    brand-scale catalog.tsv queries.json out.json grid.json   # 브랜드 칸을 넣고 알아본 브랜드만 더할 때의 scale
  * </pre>
  *
  * <p>카탈로그는 {@code tools/search/catalog_dump.py} 의 TSV 다. 규모는 파일이 정한다(실제 행을 복제한 합성 카탈로그).
@@ -48,18 +44,16 @@ public final class LuceneScaleBenchmark {
     public static void main(String[] args) throws Exception {
         Iterable<LuceneProductSearch.Doc> docs = stream(Path.of(args[1]));
         JsonNode queries = new ObjectMapper().readTree(Path.of(args[2]).toFile());
-        JsonNode grid = args.length > 4 ? new ObjectMapper().readTree(Path.of(args[4]).toFile()) : null;
         Map<String, Object> out = switch (args[0]) {
             case "scale" -> scale(docs, queries);
-            case "brand-scale" -> brandScale(docs, queries, grid);
             case "matches" -> matches(docs, queries);
-            case "rank" -> grid == null ? rank(docs, queries) : rankBrands(docs, queries, grid);
+            case "rank" -> rank(docs, queries);
             default -> throw new IllegalArgumentException(args[0]);
         };
         new ObjectMapper().writerWithDefaultPrettyPrinter().writeValue(Path.of(args[3]).toFile(), out);
     }
 
-    /** 앱의 검색 메서드를 그대로 불러 쿼리마다 상위 {@value #TOP}개를 적는다. 여러 스레드로 불러도 결과는 같다. */
+    /** 앱의 검색 메서드를 그대로 불러 쿼리마다 상위 {@value #TOP}개를 적는다. 한 프로세스 안에서는 스레드 수와 상관없이 같다. */
     private static Map<String, Object> rank(Iterable<LuceneProductSearch.Doc> docs, JsonNode queries) throws Exception {
         int threads = Integer.getInteger("rank.threads", 4);
         ExecutorService pool = Executors.newFixedThreadPool(threads);
@@ -91,105 +85,16 @@ public final class LuceneScaleBenchmark {
         }
     }
 
-    /**
-     * 조합을 따로따로 돌리지 않고 검색어마다 서로 다른 질의만 한 번씩 돌린다. {@code off} 는 앱의 검색 그대로,
-     * {@code always@w} 는 검색어 전체를 브랜드 칸에도 맞춰 보고, {@code match@w@이름} 은 알아본 브랜드만 더한다.
-     * {@code detected} 는 기준 번호마다 알아본 브랜드다(없으면 빠진다).
-     */
-    private static Map<String, Object> rankBrands(Iterable<LuceneProductSearch.Doc> docs, JsonNode queries, JsonNode grid)
-            throws Exception {
-        BrandDictionary brands = BrandDictionary.of(docs);
-        List<BrandDictionary.Rules> rules = rules(grid);
-        ExecutorService pool = Executors.newFixedThreadPool(Integer.getInteger("rank.threads", 4));
-        try (LuceneProductSearch lucene = new LuceneProductSearch(docs, true)) {
-            Map<String, Future<Map<String, Object>>> running = new LinkedHashMap<>();
-            for (JsonNode q : queries) {
-                String text = q.get("q").asText();
-                running.put(q.get("id").asText(), pool.submit(() -> variants(lucene, brands, rules, grid, text)));
-            }
-            Map<String, Object> results = new LinkedHashMap<>();
-            for (Map.Entry<String, Future<Map<String, Object>>> e : running.entrySet()) {
-                results.put(e.getKey(), e.getValue().get());
-            }
-            return Map.of("grid", grid, "queries", results);
-        } finally {
-            pool.shutdown();
-        }
-    }
-
-    private static Map<String, Object> variants(LuceneProductSearch lucene, BrandDictionary brands,
-                                                List<BrandDictionary.Rules> rules, JsonNode grid, String text) {
-        Map<String, Object> detected = new LinkedHashMap<>();
-        Map<String, List<String>> found = new LinkedHashMap<>();
-        for (int i = 0; i < rules.size(); i++) {
-            List<String> names = brands.detect(text, rules.get(i));
-            if (!names.isEmpty()) {
-                detected.put(Integer.toString(i), names);
-                found.put(String.join("|", names), names);
-            }
-        }
-        Map<String, Object> runs = new HashMap<>();
-        runs.put("off", orFailed(() -> lucene.search(text, 0, TOP).ids()));
-        for (JsonNode w : grid.get("weights")) {
-            float weight = (float) w.asDouble();
-            if (grid.path("always").asBoolean(true)) {
-                var whole = List.of(new EngineQuery.BrandClause(text, false, weight));
-                runs.put("always@" + w.asText(), orFailed(() -> lucene.search(text, whole, 0, TOP).ids()));
-            }
-            found.forEach((key, names) -> runs.put("match@" + w.asText() + "@" + key,
-                    orFailed(() -> lucene.search(text, clauses(names, weight), 0, TOP).ids())));
-        }
-        return Map.of("detected", detected, "runs", runs);
-    }
-
-    private static List<EngineQuery.BrandClause> clauses(List<String> names, float weight) {
-        return names.stream().map(n -> new EngineQuery.BrandClause(n, true, weight)).toList();
-    }
-
-    private static List<BrandDictionary.Rules> rules(JsonNode grid) {
-        List<BrandDictionary.Rules> rules = new ArrayList<>();
-        for (JsonNode r : grid.get("rules")) {
-            rules.add(new BrandDictionary.Rules(r.get("minProducts").asInt(), r.get("minLength").asInt(),
-                    r.get("minTitleShare").asDouble()));
-        }
-        return rules;
-    }
-
     private static Map<String, Object> scale(Iterable<LuceneProductSearch.Doc> docs, JsonNode queries) throws Exception {
-        return measure(() -> new LuceneProductSearch(docs),
-                (lucene, text) -> lucene.search(text, 0, 20), queries);
-    }
-
-    /** 브랜드를 켠 구성의 만드는 시간(브랜드 목록 포함)·크기·지연. 기준과 가중치는 grid 의 첫 값이다. */
-    private static Map<String, Object> brandScale(Iterable<LuceneProductSearch.Doc> docs, JsonNode queries, JsonNode grid)
-            throws Exception {
-        BrandDictionary.Rules rules = rules(grid).get(0);
-        float weight = (float) grid.get("weights").get(0).asDouble();
-        long started = System.nanoTime();
-        BrandDictionary brands = BrandDictionary.of(docs);
-        long dictionaryMillis = (System.nanoTime() - started) / 1_000_000;
-        Map<String, Object> out = measure(() -> new LuceneProductSearch(docs, true),
-                (lucene, text) -> lucene.search(text, clauses(brands.detect(text, rules), weight), 0, 20), queries);
-        out.put("dictionary_ms", dictionaryMillis);
-        System.out.println("dictionary_ms=" + dictionaryMillis);
-        return out;
-    }
-
-    private static Map<String, Object> measure(Supplier<LuceneProductSearch> build,
-                                               BiConsumer<LuceneProductSearch, String> search, JsonNode queries)
-            throws Exception {
         System.gc();
         long heapBefore = usedHeap();
-        try (LuceneProductSearch lucene = build.get()) {
+        try (LuceneProductSearch lucene = new LuceneProductSearch(docs)) {
             System.gc();
             long heapAfter = usedHeap();
             List<Runnable> work = new ArrayList<>();
             for (JsonNode q : queries) {
                 String text = q.get("q").asText();
-                work.add(() -> orFailed(() -> {
-                    search.accept(lucene, text);
-                    return List.of();
-                }));
+                work.add(() -> orFailed(() -> lucene.search(text, 0, 20).ids()));
                 if (q.has("filters")) {                            // 필터가 없는 질의(ESCI, #631)는 검색만 잰다
                     SearchFilters f = filters(q.get("filters"));
                     work.add(() -> lucene.searchFiltered(text, f, 0, 20));
@@ -302,9 +207,9 @@ public final class LuceneScaleBenchmark {
     }
 
     private static LuceneProductSearch.Doc parse(String line) {
-        String[] v = Arrays.copyOf(line.split("\t", -1), 10);          // 9칸 파일은 브랜드가 빈 값
+        String[] v = Arrays.copyOf(line.split("\t", -1), 9);           // 10번째 칸(브랜드)이 있어도 앱처럼 읽지 않는다
         return new LuceneProductSearch.Doc(Long.parseLong(v[0]), v[1], v[2], v[3],
-                blank(v[4]), blank(v[5]), blank(v[6]), Long.parseLong(v[7]), "1".equals(v[8]), blank(v[9]));
+                blank(v[4]), blank(v[5]), blank(v[6]), Long.parseLong(v[7]), "1".equals(v[8]));
     }
 
     private static String blank(String s) {

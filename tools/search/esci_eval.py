@@ -6,7 +6,7 @@
     python3 tools/search/esci_eval.py same   RUN_A RUN_B                      # 상위 10개가 다른 질의 수
     python3 tools/search/esci_eval.py scale  OUT_DIR                          # 번갈아 잰 규모 실행의 중앙값과 범위
 
-RUN 은 `LuceneScaleBenchmark rank` 의 출력이다. DATA_DIR 은 `esci_prepare.py` 가 만든 폴더다.
+RUN 은 `LuceneScaleBenchmark rank`(지금 구성) 또는 시험 소스 `BrandRankHarness`(브랜드 구성)의 출력이다. DATA_DIR 은 `esci_prepare.py` 가 만든 폴더다.
 표준 라이브러리만 쓴다(CI 의 도구 시험이 패키지 없이 돈다).
 """
 import json
@@ -216,6 +216,15 @@ def report(run, data_dir, chosen):
                   f"전체 > 0 {v['all_above_zero']}")
 
     primary = sets["주 판정(이미 본 2,000개 제외)"]
+    # 이미 본 표본은 정답 상품의 브랜드를 보고 뽑았다. 제외하고 남은 브랜드 질의의 구성이 얼마나 달라지는지 적는다
+    print("\n### 이미 본 표본과 남은 질의의 브랜드 질의 구성\n")
+    print("| 묶음 | 질의 | 브랜드 질의 | 그중 정답(E)에 그 브랜드 없음 |")
+    print("|---|---:|---:|---:|")
+    for title, qids in (("이미 본 2,000개", [q for q in everything if q in seen["sampled"]]), ("주 판정", primary),
+                        ("전체", everything)):
+        brand = [q for q in qids if detected(results[q], 0)]
+        absent = wrong_brand(results, exact, qids, 0)
+        print(f"| {title} | {len(qids):,} | {len(brand):,} | {len(absent):,} ({len(absent) / max(len(brand), 1):.1%}) |")
     print("\n### 판정이 있는 결과의 비율과 실패한 검색(주 판정)\n")
     print("| 구성 | 돌려준 결과 | 판정 있는 비율 | 절 상한 초과 |")
     print("|---|---:|---:|---:|")
