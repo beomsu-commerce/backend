@@ -350,3 +350,33 @@ tests:
             exp_annotations:
               summary: "강제 취소 결과 미확정 (> 1시간)"
               description: "가장 오래된 EXECUTING · OUTCOME_UNKNOWN 강제 취소가 1시간을 넘었습니다. 복구 배치를 확인하고, PG 화면을 보고 수동 확정하세요."
+
+  # ── 검색 색인기 막힘(#625) ───────────────────────────────────────────
+  - interval: 1m
+    input_series:
+      - series: 'catalog_search_indexer_stalled_seconds'
+        values: '0x5 60+60x10'     # 6분부터 막혀 11분에 360초
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: CatalogIndexerStalled
+        exp_alerts: []             # 300초는 넘지 않았다
+      - eval_time: 11m
+        alertname: CatalogIndexerStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              domain: catalog
+            exp_annotations:
+              summary: "검색 색인기가 같은 묶음에서 360초째 막힘"
+              description: "상품 · 재고 변경이 검색 색인에 반영되지 않습니다. 앱 로그의 '색인 반영 실패' 원인을 보고, 검색 엔진이 떠 있는지와 인증, 디스크 부족에 따른 쓰기 차단, 색인 존재, 과부하(429)를 확인하세요. 원인이 DB 조회일 수도 있습니다. 고치면 같은 묶음을 30초 안에 다시 보냅니다."
+
+  # Lucene 기본 구성에는 색인기가 없어 지표도 없다. 울리면 안 된다.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="be-commerce"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: CatalogIndexerStalled
+        exp_alerts: []
+

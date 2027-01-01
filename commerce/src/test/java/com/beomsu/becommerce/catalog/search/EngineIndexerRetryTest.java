@@ -36,6 +36,7 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.listener.CommonErrorHandler;
 import org.springframework.util.backoff.BackOffExecution;
@@ -184,6 +185,52 @@ class EngineIndexerRetryTest {
         });
         assertThat(Duration.ofNanos(System.nanoTime() - closing[0])).isLessThan(Duration.ofSeconds(5));
         assertThat(committed).isEmpty();
+    }
+
+    private double stalledSeconds() {
+        return registry.get("catalog.search.indexer.stalled.seconds").gauge().value();
+    }
+
+    @Test
+    @DisplayName("재시도 중에 파티션을 잃어도 같은 묶음을 계속 보내고, 성공하면 막힌 시간은 0 이다")
+    void stallClearsAfterPartitionIsRevoked() {
+        engine = body -> 503;
+        app().run(context -> {
+            publish(context, "1");
+            await().atMost(Duration.ofSeconds(5)).until(() -> stalledSeconds() > 0);
+
+            consumer.schedulePollTask(() -> consumer.rebalance(List.of()));     // 다른 인스턴스로 넘어갔다
+            await().until(() -> consumer.assignment().isEmpty());
+            int sent = requests.get();
+            await().atMost(Duration.ofSeconds(10)).until(() -> requests.get() > sent);
+            assertThat(stalledSeconds()).isPositive();
+
+            engine = body -> 200;
+            await().atMost(Duration.ofSeconds(10)).until(() -> stalledSeconds() == 0);
+        });
+    }
+
+    @Test
+    @DisplayName("막힌 채 컨테이너를 멈추면 막힌 시간이 계속 늘지 않고 0 이 된다")
+    void stallClearsWhenContainerStops() {
+        engine = body -> 503;
+        app().run(context -> {
+            publish(context, "1");
+            await().atMost(Duration.ofSeconds(5)).until(() -> stalledSeconds() > 0);
+
+            context.getBean(KafkaListenerEndpointRegistry.class).stop();
+
+            await().atMost(Duration.ofSeconds(5)).until(() -> stalledSeconds() == 0);
+        });
+    }
+
+    @Test
+    @DisplayName("Lucene 기본 구성에서는 색인기도 막힘 지표도 없다")
+    void noStallMetricWithLucene() {
+        app().withPropertyValues("app.catalog.search.engine=lucene").run(context -> {
+            assertThat(context).hasNotFailed().doesNotHaveBean(EngineIndexer.class);
+            assertThat(registry.find("catalog.search.indexer.stalled.seconds").gauge()).isNull();
+        });
     }
 
     @Test
