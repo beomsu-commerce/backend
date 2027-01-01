@@ -36,6 +36,71 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
                          @Param("featured") Boolean featured,
                          Pageable pageable);
 
+    /*
+     * 품절 제외(inStock) 목록 · 패싯(#612). 조건은 위 세 질의와 같고 재고 조건 하나만 더한다.
+     *
+     * stock 표를 읽기만 하는 네이티브 SQL 이다. 표의 주인은 inventory 모듈이고 모듈 시험은 SQL 을 보지 못하므로
+     * 결합을 ADR-100 5절에 적어 뒀다. 품절 id 를 받아 not in 으로 빼면 품절이 늘수록 매 요청의 전송량과 SQL 이 커진다.
+     * 수량이 0 이하인 행이 있을 때만 빠지므로 재고 행이 없는 상품은 남는다.
+     */
+    String NOT_SOLD_OUT = "not exists (select 1 from stock s where s.product_id = p.product_id and s.quantity <= 0)";
+
+    String IN_STOCK_LIST = "from products p where (:categoryCode is null or p.category_code = :categoryCode) "
+            + "and (:subcategoryCode is null or p.subcategory_code = :subcategoryCode) "
+            + "and (:colourCode is null or p.colour_code = :colourCode) "
+            + "and (:productType is null or p.product_type = :productType) "
+            + "and (:minPrice is null or p.price >= :minPrice) "
+            + "and (:maxPrice is null or p.price <= :maxPrice) "
+            + "and (:featured is null or p.featured = :featured) "
+            + "and " + NOT_SOLD_OUT;
+
+    /** {@link #search} 에서 품절을 뺀 것. 네이티브 SQL 이라 {@code Pageable} 의 정렬 키는 컬럼 이름이다. */
+    @Query(value = "select p.* " + IN_STOCK_LIST, countQuery = "select count(*) " + IN_STOCK_LIST, nativeQuery = true)
+    Page<Product> searchInStock(@Param("categoryCode") String categoryCode,
+                                @Param("subcategoryCode") String subcategoryCode,
+                                @Param("colourCode") String colourCode,
+                                @Param("productType") String productType,
+                                @Param("minPrice") Long minPrice,
+                                @Param("maxPrice") Long maxPrice,
+                                @Param("featured") Boolean featured,
+                                Pageable pageable);
+
+    /** {@link #colourFacet} 에서 품절을 뺀 것. */
+    @Query(value = "select p.colour_code as code, p.colour_name as name, count(*) as count from products p "
+            + "where p.colour_code is not null "
+            + "and (:categoryCode is null or p.category_code = :categoryCode) "
+            + "and (:subcategoryCode is null or p.subcategory_code = :subcategoryCode) "
+            + "and (:productType is null or p.product_type = :productType) "
+            + "and (:minPrice is null or p.price >= :minPrice) "
+            + "and (:maxPrice is null or p.price <= :maxPrice) "
+            + "and (:featured is null or p.featured = :featured) "
+            + "and " + NOT_SOLD_OUT + " "
+            + "group by p.colour_code, p.colour_name order by count(*) desc", nativeQuery = true)
+    List<FacetCount> colourFacetInStock(@Param("categoryCode") String categoryCode,
+                                        @Param("subcategoryCode") String subcategoryCode,
+                                        @Param("productType") String productType,
+                                        @Param("minPrice") Long minPrice,
+                                        @Param("maxPrice") Long maxPrice,
+                                        @Param("featured") Boolean featured);
+
+    /** {@link #typeFacet} 에서 품절을 뺀 것. */
+    @Query(value = "select p.product_type as code, p.product_type as name, count(*) as count from products p "
+            + "where p.product_type is not null "
+            + "and (:categoryCode is null or p.category_code = :categoryCode) "
+            + "and (:subcategoryCode is null or p.subcategory_code = :subcategoryCode) "
+            + "and (:colourCode is null or p.colour_code = :colourCode) "
+            + "and (:minPrice is null or p.price >= :minPrice) "
+            + "and (:maxPrice is null or p.price <= :maxPrice) "
+            + "and (:featured is null or p.featured = :featured) "
+            + "and " + NOT_SOLD_OUT + " "
+            + "group by p.product_type order by count(*) desc", nativeQuery = true)
+    List<FacetCount> typeFacetInStock(@Param("categoryCode") String categoryCode,
+                                      @Param("subcategoryCode") String subcategoryCode,
+                                      @Param("colourCode") String colourCode,
+                                      @Param("minPrice") Long minPrice,
+                                      @Param("maxPrice") Long maxPrice,
+                                      @Param("featured") Boolean featured);
+
     /**
      * 대분류의 상품 id 한 쪽(#284). 목록 반환이라 <b>전체 개수를 세지 않는다</b> — {@link #search} 는 {@code Page} 라
      * count 가 같이 돌고, 홈 2쪽의 신상품 채우기는 그 개수를 쓰지 않는다. 정렬은 {@code Pageable} 로 받는다.

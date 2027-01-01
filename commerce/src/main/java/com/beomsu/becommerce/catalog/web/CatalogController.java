@@ -82,7 +82,7 @@ public class CatalogController {
         if (q != null && !q.isBlank()) {
             return catalogQueryService.facets(q, category, colour, productType, minPrice, maxPrice, inStock);
         }
-        return catalogQueryService.facets(category, featured, colour, productType, minPrice, maxPrice);
+        return catalogQueryService.listFacets(category, featured, colour, productType, minPrice, maxPrice, inStock);
     }
 
     // 응답 시간 요구: 동시 10명에서 p95 200ms 이내
