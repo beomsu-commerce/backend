@@ -87,4 +87,33 @@ class StockReservationAtOrderIntegrationTest extends StockReservationTestSupport
         assertThat(reservations(o)).containsExactly("RELEASED");
         assertThat(stock(p)).isEqualTo(1);
     }
+
+    @Test
+    @DisplayName("같은 상품 두 줄: 합친 수량의 예약 한 줄을 잡고, 확정 뒤 줄 취소마다 그 줄만큼 돌아온다(#613)")
+    void duplicateLinesReserveOnceAndRestorePerLine() {
+        long p = product(6);
+        long u = user();
+        String o = orderLines(u, p, 2, 3);
+        assertThat(stock(p)).isEqualTo(1);
+        assertThat(reservedQuantities(o)).containsExactly(5);
+
+        assertThat(pay(o, u, "pk-" + UUID.randomUUID(), 50_000).orderStatus()).isEqualTo(OrderStatus.PAID);
+        assertThat(stock(p)).isEqualTo(1);
+        assertThat(reservations(o)).containsExactly("CLAIMED");
+        assertThat(cancelEachLine(o, u, p)).containsExactly(3, 6);
+    }
+
+    @Test
+    @DisplayName("같은 상품 두 줄의 주문이 만료되면 합친 수량을 한 번 되돌린다(#613)")
+    void duplicateLinesExpiryReleasesSum() {
+        long p = product(6);
+        String o = orderLines(user(), p, 3, 3);
+        assertThat(stock(p)).isZero();
+        jdbc.update("UPDATE orders SET expires_at = UTC_TIMESTAMP(6) - INTERVAL 1 MINUTE WHERE order_no = ?", o);
+
+        orderExpiryService.expireOverdue(Instant.now());
+
+        assertThat(reservations(o)).containsExactly("RELEASED");
+        assertThat(stock(p)).isEqualTo(6);
+    }
 }

@@ -209,4 +209,24 @@ class StockReservationAtPaymentIntegrationTest extends StockReservationTestSuppo
         assertThat(stock(p)).isZero();
         assertThat(netCancels(o)).isZero();
     }
+
+    @Test
+    @DisplayName("같은 상품 두 줄: 거절이면 합친 수량을 되돌리고, 다시 결제하면 한 번 잡는다. 줄 취소는 줄 수량만 돌린다(#613)")
+    void duplicateLinesReleaseReReserveAndCancel() {
+        long p = product(6);
+        long u = user();
+        String o = orderLines(u, p, 2, 3);
+        fakePg.setNextResult(PgApproveResult.failed("카드 거절"));
+
+        pay(o, u, "pk-" + UUID.randomUUID(), 50_000);
+        assertThat(stock(p)).isEqualTo(6);
+        assertThat(reservedQuantities(o)).containsExactly(5);
+        assertThat(reservations(o)).containsExactly("RELEASED");
+
+        fakePg.setNextResult(PgApproveResult.success("CARD"));
+        assertThat(pay(o, u, "pk-" + UUID.randomUUID(), 50_000).orderStatus()).isEqualTo(OrderStatus.PAID);
+        assertThat(stock(p)).isEqualTo(1);
+        assertThat(reservations(o)).containsExactly("CLAIMED");
+        assertThat(cancelEachLine(o, u, p)).containsExactly(3, 6);
+    }
 }
