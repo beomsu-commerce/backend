@@ -651,7 +651,7 @@ sequenceDiagram
 - `imageUrl`은 경로(`/uploads/{article_id}.jpg`)다.
   → 저장소를 옮길 때(S3·CDN) 설정만 바꾸면 되도록 URL 전체 대신 경로를 둔다.
   → 이미지가 없는 상품은 `null`이고 화면은 폴백을 그린다.
-  → 이미지가 있는 상품은 카탈로그의 일부(19.4%)다(personalization 저장소의 `personalization/docs/04-storage.md` §6).
+  → 이미지가 있는 상품은 카탈로그의 99.6%다(2026-09-22 실측, personalization 저장소의 `personalization/docs/runs/hm-images.md`).
 - `inStock`은 재고 0을 화면이 알아채 장바구니를 막게 하려고 싣는다.
   → 기본 재고 방식(`CHECK`)은 주문 생성에서 재고가 모자라면 `OUT_OF_STOCK`으로 거절한다. 같은 상품의 여러 줄은 수량을 합쳐 본다.
   → 재고를 잡지는 않고 승인 시점에 차감한다. 그 사이에 팔리면 승인에서 실패한다.
