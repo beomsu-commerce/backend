@@ -275,6 +275,8 @@ Kafka를 거치는 경로가 켜지는 조건. 모두 `kafka` 프로파일이 �
 | 주문내역 | `/orders.html` | 주문·결제 상태, 취소·구매확정 |
 | 로그인 | `/login.html` | 데모 계정, 이메일 회원가입/로그인 |
 
+마이그레이션의 시드만 있으면 상품은 3개이고 카테고리, 추천, 관련 상품은 비어 있다. 카탈로그 적재는 [personalization 저장소](https://github.com/beomsu-commerce/personalization)가 맡는다.
+
 ![스토어프론트 홈](docs/images/storefront-home.jpg)
 
 ![주문/결제: 카드·포인트·월렛 복합결제](docs/images/storefront-checkout.jpg)

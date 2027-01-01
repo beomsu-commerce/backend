@@ -118,7 +118,7 @@ input,select,textarea{font:inherit}
 .hero .btn-primary:hover{background:#EAF1FE}
 
 /* ---------- 섹션 ---------- */
-.section{margin-top:52px}
+.section{margin-top:52px;scroll-margin-top:calc(var(--header-h) + 20px)}
 .section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:18px}
 .section-head h2{font-size:22px}
 .section-head p{margin:6px 0 0;color:var(--sub);font-size:14px}

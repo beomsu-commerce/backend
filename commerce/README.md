@@ -18,8 +18,9 @@
 | `consumer-app/` — 결제 DLT 재처리 | `monitoring/` `k6/` `tools/` — 실험·운영 자산 |
 | `build.gradle` | `settings.gradle` `compose.yaml` `gradlew` `gradle/` |
 
-왜 `docs/` 와 `monitoring/` 이 밖에 있나. 둘 다 `commerce` 한 모듈보다 넓은 범위를 다룬다.
-- `monitoring/alert-rules.yml` 한 파일에 분쟁 마감 알림과 개인화 반영 지연 알림이 같이 들어 있고, ADR 은 080 처럼 `media` 쪽 결정도, 041 처럼 개인화 쪽 결정도 담는다.
+왜 `docs/` 와 `monitoring/` 이 밖에 있나.
+- `docs/` 는 `commerce` 말고 다른 쪽의 결정도 담는다. ADR 은 080 처럼 `media` 쪽 결정도, 041 처럼 개인화 쪽 결정도 있다.
+- `monitoring/` 은 앱 밖에서 띄우는 Prometheus 와 Grafana 의 설정이다.
 - 개인화 파이프라인과 실측은 [personalization 저장소](https://github.com/beomsu-commerce/personalization)에 있다.
 
 - 그래서 테스트가 루트 파일을 읽을 때는 `RepoRoot` 를 쓴다.

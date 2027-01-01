@@ -31,7 +31,7 @@ import static org.mockito.Mockito.when;
  * <p>핵심은 <b>정렬·필터가 리포지토리에 올바른 질의로 내려가는가</b>와, 목록/상세가 카테고리 이름과
  * 재고를 정확히 붙이는가다. 여섯 필터는 이제 하나의 {@code search(...)} 로 내려가므로, 대분류/중분류가
  * 각각 어느 인자에 앉는지와 색상·종류·가격이 그대로 전달되는지를 고정한다.
- * 검색어({@code q})의 우선순위도 그대로다 — 검색어가 있으면 {@code search(...)} 는 아예 불리지 않는다.
+ * 검색어({@code q})가 있으면 검색 경로를 타고 {@code search(...)} 는 불리지 않는다.
  */
 class CatalogQueryServiceTest {
 
