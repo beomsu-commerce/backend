@@ -104,6 +104,7 @@
   → 취소와 정산은 이 기록만 읽고 지금의 쿠폰 설정을 다시 읽지 않는다
 - 재고는 여기서 차감하지 않는다.
   → 승인 시점 차감. 선점 방식과의 트레이드오프는 ADR 참조
+  → 기본 재고 방식(`CHECK`)은 재고가 모자라면 주문을 만들지 않고 `OUT_OF_STOCK`으로 거절한다. 같은 상품의 여러 줄은 수량을 합쳐 본다
 
 ### `POST /api/v1/orders/{orderNo}/cancel`: 주문 취소 (전액/부분)
 
@@ -570,7 +571,7 @@ sequenceDiagram
 
 쇼핑몰 화면이 상품을 탐색하는 읽기 전용 표면이다.
 - 인증이 필요 없다. 비로그인 탐색이 되어야 한다.
-- 쓰기 표면은 두지 않는다. 상품 등록·수정 API 없이 시드와 마이그레이션으로만 채운다.
+- 쓰기 표면은 두지 않는다. 상품 등록·수정 API 없이 마이그레이션의 시드와 앱 밖의 적재(personalization 저장소)로 채운다.
 - 가격·재고의 권위는 여전히 주문·결제 경로가 쥔다.
   → 클라이언트는 가격을 보내지 않는다.
   → 서버가 주문 생성 시 `products`에서 가격을 확정한다.
@@ -588,23 +589,27 @@ sequenceDiagram
 |---|---|---|
 | `tree` | — | `/categories`에서 `true`면 중분류까지 펼침(부모 다음에 그 자식들 순서) |
 | `category` | — | 카테고리 코드로 좁힘(예: `ladieswear`). 대분류·중분류를 모두 받음(예: `ladieswear.knitwear`) |
-| `q` | — | 상품명·브랜드 부분 일치 검색. 있으면 나머지 필터보다 우선 |
-| `featured` | — | `true`면 추천 상품만. 다른 필터와 AND로 조합(`q`만 예외로 우선) |
+| `q` | — | 상품명·상품 종류·설명 검색(기본 Lucene, ADR-051). 나머지 필터와 함께 적용하고 `featured`만 무시 |
+| `featured` | — | `true`면 추천 상품만. 다른 필터와 AND로 조합(`q`가 있으면 무시) |
 | `colour` | — | 색상 코드로 좁힘(예: `black`). 값은 패싯 응답의 `colours[].code` |
 | `productType` | — | 상품 종류로 좁힘(예: `Dress`). H&M 영어 원문이고, 패싯 응답의 `productTypes[].code` |
 | `minPrice` | — | 최소 가격(원, 포함). 정수 |
 | `maxPrice` | — | 최대 가격(원, 포함). 정수 |
-| `sort` | `newest` | `newest`·`price_asc`·`price_desc`·`name`. 모르는 값은 `newest`로 처리(500을 내지 않음) |
-| `page` | `0` | 0부터 시작 |
+| `inStock` | — | `true`면 재고 있는 상품만. 재고 행이 없는 상품은 있음으로 본다 |
+| `sort` | `q`가 있으면 `relevance`, 없으면 `newest` | `relevance`(`q`와 함께)·`newest`·`price_asc`·`price_desc`·`name`. 모르는 값은 `newest`로 처리(500을 내지 않음). `q`가 있고 `relevance`가 아니면 관련도 상위 500개 안에서 정렬 |
+| `page` | `0` | 0부터 시작. `(page+1)×size`가 int 최댓값을 넘으면 `items`가 빈 목록 |
 | `size` | `20` | 최대 60으로 상한 |
 
 - `category`는 코드 하나로 해석한다.
   → 대분류·중분류 두 파라미터로 나누면 `?category=ladieswear&subcategory=menswear.knitwear` 같은 모순된 조합이 생긴다.
   → 모순을 검증할 에러 케이스도 늘어난다.
   → 코드 하나로 해석하면 상태가 하나다.
-- `colour`·`productType`·`minPrice`·`maxPrice`는 서로 AND로 곱해진다(여러 필터를 함께 걸면 모두 만족해야 한다).
+- `colour`·`productType`·`minPrice`·`maxPrice`·`inStock`은 서로 AND로 곱해진다(여러 필터를 함께 걸면 모두 만족해야 한다).
 
-필터 조합은 하나의 질의로 처리한다.
+검색어 고치기(`app.catalog.search.rewrite.enabled`, 기본 꺼짐)를 켜면 색상 말뿐인 검색어는 색상 필터를 건 목록이 된다.
+- 이때는 `featured`가 적용되고 기본 정렬은 `newest`다.
+
+`q`와 `inStock`이 없는 목록은 필터 조합을 하나의 질의로 처리한다.
 - 여섯 선택 필터에 추천까지 더하면 파생 메서드로는 2^7가지가 필요하다.
 - 조합마다 이름을 지어 유지할 수 없다.
 - `null`인 파라미터는 조건에서 스스로 빠지므로 질의 하나로 충분하다.
@@ -646,10 +651,10 @@ sequenceDiagram
 - `imageUrl`은 경로(`/uploads/{article_id}.jpg`)다.
   → 저장소를 옮길 때(S3·CDN) 설정만 바꾸면 되도록 URL 전체 대신 경로를 둔다.
   → 이미지가 없는 상품은 `null`이고 화면은 폴백을 그린다.
-  → 이미지가 있는 상품은 카탈로그의 일부(19.4%)다(`personalization/docs/04-storage.md` §6).
+  → 이미지가 있는 상품은 카탈로그의 99.6%다(2026-09-22 실측, personalization 저장소의 `personalization/docs/runs/hm-images.md`).
 - `inStock`은 재고 0을 화면이 알아채 장바구니를 막게 하려고 싣는다.
-  → 재고 차감은 승인 시점이다.
-  → 여기서 막지 않으면 주문 생성까지는 통과하고 승인에서야 `OUT_OF_STOCK`으로 실패한다.
+  → 기본 재고 방식(`CHECK`)은 주문 생성에서 재고가 모자라면 `OUT_OF_STOCK`으로 거절한다. 같은 상품의 여러 줄은 수량을 합쳐 본다.
+  → 재고를 잡지는 않고 승인 시점에 차감한다. 그 사이에 팔리면 승인에서 실패한다.
 
 ### 패싯 (`/products/facets`)
 
@@ -674,15 +679,15 @@ sequenceDiagram
 ```
 
 - 한 패싯의 자기 축은 자기 개수에 적용하지 않는다.
-  → 색상 패싯은 색상 필터를 빼고 나머지(카테고리, 종류, 가격, 추천)만 적용해 센다.
+  → 색상 패싯은 색상 필터를 빼고 나머지(카테고리, 종류, 가격, 추천, 재고)만 적용해 센다.
   → 종류 패싯은 종류 필터를 빼고 나머지만 적용한다.
   → 그래야 `colour=black`을 고른 상태에서도 다른 색의 개수가 그대로 보인다(패싯의 통상 규칙).
   → 자기 축을 적용하면 선택한 값 하나만 남고 나머지는 0이 되어 필터를 바꿀 근거가 사라진다.
 - 색상의 `code`는 슬러그(예: `black`), `name`은 한국어 이름(예: `블랙`)이다.
   → 종류는 `code`·`name`이 같다. H&M 영어 원문(예: `Dress`)을 그대로 쓴다(`docs/09-ERD-설계.md` §9).
 - 정렬은 개수 내림차순이라 앞쪽 몇 개만 그려도 상위 값이 남는다.
-- 받는 필터는 `/products`와 같다(`category`·`featured`·`colour`·`productType`·`minPrice`·`maxPrice`).
-  → `q`는 받지 않는다. 검색은 별도 화면(`search.html`)이 맡는다.
+- 받는 필터는 `/products`와 같다(`q`·`category`·`featured`·`colour`·`productType`·`minPrice`·`maxPrice`·`inStock`).
+  → `q`가 있으면 검색 결과의 개수를 세고 `featured`는 무시한다.
 
 | HTTP | code | 상황 |
 |---|---|---|
@@ -773,7 +778,7 @@ userId는 인증 principal에서만 얻는다(경로·본문 입력 없음).
 > 합성 데이터다.
 > 이 표면은 부하 생성기가 부른다. 실제 화면은 부르지 않는다.
 > 적재된 활동은 `user_activities.source = 'SYNTHETIC'`으로 표시된다.
-> (`personalization/docs/00-data.md` §5: 공개 데이터에 없는 impression·session은 만들되 명확히 표시한다)
+> (personalization 저장소의 `personalization/docs/00-data.md` §5: 공개 데이터에 없는 impression·session은 만들되 명확히 표시한다)
 
 ### POST /api/v1/personalization/activity
 

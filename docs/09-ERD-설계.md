@@ -1023,7 +1023,7 @@ CREATE TABLE wishlist_items (
 
 - 개인화 온라인 컨텍스트(M2)의 이벤트 원천이다
 - 부하 생성기가 흘린 합성 데이터이고 `source='SYNTHETIC'`으로 구분한다. 실사용자 행동은 담지 않는다
-- `personalization/docs/00-data.md` §5: 공개 데이터에 없는 impression·session은 만들되 명확히 표시한다
+- personalization 저장소의 `personalization/docs/00-data.md` §5: 공개 데이터에 없는 impression·session은 만들되 명확히 표시한다
 
 ```sql
 CREATE TABLE user_activities (
@@ -1046,7 +1046,7 @@ CREATE TABLE user_activities (
   - 컨텍스트 저장소의 병합도 같은 `seq`로 판정하므로 순서 역전과 재배달이 규칙 하나로 막힌다
 - `item_id`를 검증하지 않는다
   - 합성 이벤트가 실제 상품을 가리키지 않아도 컨텍스트 실험에는 무관하다
-  - 여기서 `products`를 읽으면 개인화 경계 규칙(`personalization/docs/01-architecture.md` §5 "커머스 도메인 테이블 직접 조회 금지")에 걸린다
+  - 여기서 `products`를 읽으면 개인화 경계 규칙(personalization 저장소의 `personalization/docs/01-architecture.md` §5 "커머스 도메인 테이블 직접 조회 금지")에 걸린다
   - 검증하지 않는 것이 결정이다
 - 컨텍스트는 이 테이블에 없다
   - 컨텍스트는 Redis `ctx:{userId}`에 있고 TTL(기본 7일)로 만료된다

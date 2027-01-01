@@ -20,9 +20,10 @@ import java.util.List;
  * 개방한다). 쓰기 표면은 없다 — 가격·재고의 권위는 주문·결제 경로가 그대로 쥔다.
  *
  * <p>목록은 {@code q}(검색어)·{@code category}(카테고리)·{@code featured}(추천)·{@code colour}(색상)·
- * {@code productType}(종류)·{@code minPrice}·{@code maxPrice}(가격 범위)로 좁히고,
- * {@code sort}(newest·price_asc·price_desc·name)·{@code page}·{@code size}로 정렬·페이지네이션한다.
- * {@code q}가 있으면 다른 필터를 덮어쓴다. {@code category}는 대분류·중분류를 모두 받는다.
+ * {@code productType}(종류)·{@code minPrice}·{@code maxPrice}(가격 범위)·{@code inStock}(재고 있음)으로 좁히고,
+ * {@code sort}(relevance·newest·price_asc·price_desc·name)·{@code page}·{@code size}로 정렬·페이지네이션한다.
+ * {@code q}가 있으면 {@code featured}만 빼고 나머지 필터를 함께 걸며, 기본 정렬은 관련도순이다.
+ * {@code category}는 대분류·중분류를 모두 받는다.
  */
 @RestController
 @RequestMapping("/api/v1")

@@ -1,7 +1,7 @@
 # commerce: 주문·결제·정산 본체
 
-- 이 디렉터리가 Gradle 프로젝트 루트다.
-- wrapper 는 저장소 루트에 하나 있으므로 실행은 `-p` 로 한다.
+- 이 디렉터리는 하위 프로젝트 `:commerce` 다. Gradle 루트는 저장소 루트다.
+- wrapper 는 저장소 루트에 하나 있고 아래처럼 `-p` 로 실행한다.
 
 ```bash
 ./gradlew -p commerce test                 # 기본 스위트(chaos·integration·eval 제외)
@@ -16,11 +16,12 @@
 |---|---|
 | `src/` — 모듈형 모놀리스 본체 | `docs/` — 설계·ADR·API·ERD |
 | `consumer-app/` — 결제 DLT 재처리 | `monitoring/` `k6/` `tools/` — 실험·운영 자산 |
-| `build.gradle` `settings.gradle` | `compose.yaml` `gradlew` `gradle/` |
+| `build.gradle` | `settings.gradle` `compose.yaml` `gradlew` `gradle/` |
 
-왜 `docs/` 와 `monitoring/` 이 밖에 있나. 둘 다 commerce 와 personalization 이 같이 쓴다.
-- `monitoring/alert-rules.yml` 한 파일에 분쟁 마감 알림과 개인화 반영 지연 알림이 같이 들어 있고, ADR 은 041 처럼 개인화 쪽 결정도 담는다.
-- 한쪽 안으로 넣으면 다른 쪽이 남의 디렉터리를 읽게 된다.
+왜 `docs/` 와 `monitoring/` 이 밖에 있나.
+- `docs/` 는 `commerce` 말고 다른 쪽의 결정도 담는다. ADR 은 080 처럼 `media` 쪽 결정도, 041 처럼 개인화 쪽 결정도 있다.
+- `monitoring/` 은 앱 밖에서 띄우는 Prometheus 와 Grafana 의 설정이다.
+- 개인화 파이프라인과 실측은 [personalization 저장소](https://github.com/beomsu-commerce/personalization)에 있다.
 
 - 그래서 테스트가 루트 파일을 읽을 때는 `RepoRoot` 를 쓴다.
 - 작업 디렉터리는 이 디렉터리이므로 `Path.of("docs/...")` 는 여기서 안 풀린다.

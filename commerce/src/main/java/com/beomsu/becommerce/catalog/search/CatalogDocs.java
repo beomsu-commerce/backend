@@ -9,7 +9,7 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 /**
  * 색인할 상품 행을 DB 에서 읽는다. 전체 재색인과 변경 반영(#246)이 같은 SQL 을 쓴다.
  *
- * <p>재고는 {@code stock} 에 행이 없으면 있음으로 본다(주문 경로와 같은 규칙).
+ * <p>재고는 {@code stock} 에 행이 없으면 있음으로 본다(목록·상세와 같은 규칙). 주문 경로는 행이 없으면 재고가 없는 것으로 본다.
  */
 public class CatalogDocs {
 
