@@ -267,9 +267,9 @@ Kafka를 거치는 경로가 켜지는 조건. 모두 `kafka` 프로파일이 �
 | 화면 | 경로 | 내용 |
 | --- | --- | --- |
 | 홈 | `/` | 히어로, 카테고리, 신상품·추천, 한정판 배너 |
-| 카테고리 | `/category.html?code=digital` | 카테고리 필터·정렬·페이지네이션 |
-| 검색 | `/search.html?q=이어버드` | 상품명·브랜드 검색 결과 |
-| 상품 상세 | `/product.html?id=4` | 가격·수량·장바구니·관련 상품·품절 표시 |
+| 카테고리 | `/category.html` | 카테고리 필터·정렬·페이지네이션 |
+| 검색 | `/search.html?q=테스트` | 상품명·상품 종류·설명 검색 결과 |
+| 상품 상세 | `/product.html?id=1` | 가격·수량·장바구니·관련 상품·품절 표시 |
 | 장바구니 | `/cart.html` | 수량 편집·금액 요약 |
 | 주문/결제 | `/checkout.html` | 카드·포인트·월렛 복합결제, 미확정 승인 폴링 |
 | 주문내역 | `/orders.html` | 주문·결제 상태, 취소·구매확정 |
@@ -404,15 +404,15 @@ PERSONALIZATION_DIR=../personalization bash tools/run-inference-overload.sh
 | 지금 무엇이 열려 있는가 | [`docs/TROUBLESHOOTING-LOG.md`](docs/TROUBLESHOOTING-LOG.md): 열린 것과 닫은 방식을 한 화면에 |
 | 지금 어디까지 왔는가 | [`personalization/ROADMAP.md`](https://github.com/beomsu-commerce/personalization/blob/main/personalization/ROADMAP.md) · [`docs/ROADMAP-TRADEOFFS.md`](docs/ROADMAP-TRADEOFFS.md) |
 | 무엇을 만들기로 했는가 · 완료 조건 | GitHub Issue (배경 / 할 일 / 검증 / 하지 말 것) |
-| 어느 단위로 나눴는가 | GitHub Milestone (M0~M12) |
-| 무엇을 바꿨는가 · 왜 그렇게 골랐는가 | PR 본문과 [ADR 94편](docs/adr/README.md) |
+| 어느 단위로 나눴는가 | GitHub Milestone |
+| 무엇을 바꿨는가 · 왜 그렇게 골랐는가 | PR 본문과 [ADR](docs/adr/README.md) |
 | 실제로 무엇을 확인했는가 | [`docs/performance/`](docs/performance/README.md) · [`personalization/docs/runs/`](https://github.com/beomsu-commerce/personalization/tree/main/personalization/docs/runs): 원자료와 재현 명령 |
 | 사용자에게 무엇이 나갔는가 | [`CHANGELOG.md`](CHANGELOG.md) |
 | 무엇을 안 하기로 했는가 | ADR 상태가 `기각`·`미결`인 편들, 각 로드맵의 "하지 않은 것" 절 |
 
 - 마지막 줄이 이 저장소에서 가장 중요하다
-- ADR 94편 중 상당수가 "안 한다"로 끝난다
-  - 검색 엔진([ADR-044](docs/adr/ADR-044-no-search-engine-yet.md)), 추천 모델([ADR-048](docs/adr/ADR-048-als-model-not-adopted.md)), 생성 중 제약 차단([ADR-050](docs/adr/ADR-050-post-filter-over-constrained-generation.md)), 멀티 PG failover([ADR-020](docs/adr/ADR-020-multi-pg-routing-off-by-default.md))가 그렇다
+- ADR 상당수가 "안 한다"로 끝난다
+  - 추천 모델([ADR-048](docs/adr/ADR-048-als-model-not-adopted.md)), 생성 중 제약 차단([ADR-050](docs/adr/ADR-050-post-filter-over-constrained-generation.md)), 멀티 PG failover([ADR-020](docs/adr/ADR-020-multi-pg-routing-off-by-default.md))가 그렇다
   - 모두 재 보고 켜지 않았고 그 근거를 숫자로 남겼다
 
 ## 일정과 작업 방식

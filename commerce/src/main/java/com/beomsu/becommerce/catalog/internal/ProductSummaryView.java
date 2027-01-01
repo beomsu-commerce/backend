@@ -4,8 +4,7 @@ package com.beomsu.becommerce.catalog.internal;
  * 상품 요약 뷰 — 목록·검색·홈의 각 카드.
  *
  * <p>엔티티를 그대로 노출하지 않는 읽기 전용 record다. {@code inStock}은 재고 0을 화면이 알아채
- * 장바구니 버튼을 막게 하려고 싣는다 — 재고 차감은 승인 시점이라 여기서 막지 않으면 주문 생성까지는
- * 통과하고 승인에서야 실패한다.
+ * 장바구니 버튼을 막게 하려고 싣는다. 기본 재고 방식(CHECK)은 주문 생성에서 재고가 모자라면 거절한다.
  */
 public record ProductSummaryView(long productId, String name, long price, String brand,
                                  String categoryCode, String categoryName, String imageUrl,

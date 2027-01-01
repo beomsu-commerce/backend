@@ -1,6 +1,6 @@
 # 원본 스키마의 출처
 
-- 원본 MySQL 스키마(`compose/init/mysql/01_schema.sql`)는 결제 쪽 `commerce/src/main/resources/db/migration` V1~V72를 따라가며, 데이터 쪽이 읽는 표 9개를 최종 모양으로 합친 것이다.
+- 원본 MySQL 스키마(`compose/init/mysql/01_schema.sql`)는 결제 쪽 `commerce/src/main/resources/db/migration`을 따라가며, 데이터 쪽이 읽는 표 9개를 최종 모양으로 합친 것이다.
 - 열 이름, 타입, 상태 값, 유일 제약, 외래 키, 인덱스는 원본과 같다.
 
 - 처음 만들 때는 별도 저장소에서 커밋 `ed3757d`(2026-10-06)를 기준으로 삼았다.
@@ -42,5 +42,5 @@
 
 - `loadgen/loadgen.py`는 상태 값과 전이 순서(주문 생성 → 결제 진행 → 승인 또는 `UNKNOWN` → 복구 배치 확정, 부분 취소, 구매 확정)를 원본과 같게 쓴다.
 - 재고 차감, 쿠폰, 수수료 계산, 정산 생성(`settlements`)은 하지 않는다.
-- 판매자는 정산 항목을 만들 때 고른다.
-- 원본에서 판매자가 정해지는 규칙과 다를 수 있다.
+- 원본은 V84부터 판매자를 주문(`orders.seller_id`)에서 정한다.
+- `place_order`는 주문의 판매자를 넣지 않아 `orders.seller_id`는 기본값 1이고, 판매자는 정산 항목을 만들 때 따로 고른다.

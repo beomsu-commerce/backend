@@ -90,12 +90,6 @@ public class CatalogQueryService {
     }
 
     /**
-     * 대분류 목록 — 노출 순서대로, 상품 수를 함께 센다.
-     *
-     * <p>대분류의 상품 수는 {@code category_code}로 한 번에 세도 **중분류 합과 같다** — 중분류가
-     * 대분류를 빠짐없이 나누기 때문이다(모든 상품에 중분류가 있다). 그래서 자식을 더하지 않는다.
-     */
-    /**
      * 대분류 코드 → 이름, 노출 순서대로(#284). <b>상품 수를 세지 않는다.</b> 홈 2쪽이 행 제목을 붙일 때 요청마다 부르는데,
      * {@link #categories()} 로 받으면 대분류마다 count 가 돌아(5개 합 약 19ms) 2쪽 용량을 깎았다.
      */
@@ -105,6 +99,12 @@ public class CatalogQueryService {
         return names;
     }
 
+    /**
+     * 대분류 목록 — 노출 순서대로, 상품 수를 함께 센다.
+     *
+     * <p>대분류의 상품 수는 {@code category_code}로 한 번에 세도 **중분류 합과 같다** — 중분류가
+     * 대분류를 빠짐없이 나누기 때문이다(모든 상품에 중분류가 있다). 그래서 자식을 더하지 않는다.
+     */
     public List<CategoryView> categories() {
         return categoryRepository.findByParentCodeIsNullOrderBySortOrderAsc().stream()
                 .map(this::view)
@@ -148,9 +148,9 @@ public class CatalogQueryService {
 
     /**
      * 상품 목록 — 검색어·카테고리·추천·색상·종류·가격 범위로 좁히고 정렬·페이지네이션을 적용한다.
-     * 검색어가 있으면 <b>다른 모든 필터보다 우선</b>한다(검색 화면이 쓰는 경로다).
+     * 검색어가 있으면 검색 경로를 타고 추천을 뺀 나머지 필터를 함께 건다(검색 화면이 쓰는 경로다).
      *
-     * <p>나머지 필터는 하나의 질의로 내려간다(리포지토리 {@link ProductRepository#search}). null인
+     * <p>검색어가 없으면 필터는 하나의 질의로 내려간다(리포지토리 {@link ProductRepository#search}). null인
      * 필터는 조건에서 빠지므로 조합마다 메서드를 만들지 않는다.
      *
      * <p>{@code category}는 **대분류와 중분류를 모두 받는다**. 파라미터를 둘로 나누면
@@ -342,8 +342,8 @@ public class CatalogQueryService {
      * 패싯 — 필터 패널이 쓸 색상·상품 종류의 값과 개수.
      *
      * <p>각 패싯은 <b>자기 축을 뺀</b> 나머지 필터만 적용한다(색상 패싯은 색상 필터 없이, 종류 패싯은
-     * 종류 필터 없이). 그래야 한 값을 고른 상태에서도 다른 값의 개수가 그대로 보인다. 검색어({@code q})는
-     * 패싯에 적용하지 않는다 — 검색 화면은 별도 페이지다.
+     * 종류 필터 없이). 그래야 한 값을 고른 상태에서도 다른 값의 개수가 그대로 보인다. 검색어가 있는 패싯은
+     * {@link #facets(String, String, String, String, Long, Long, Boolean)} 가 센다.
      */
     public FacetView facets(String category, Boolean featured, String colour, String productType,
                             Long minPrice, Long maxPrice) {
