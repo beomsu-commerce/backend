@@ -37,10 +37,18 @@ public class FacetCache {
 
     private static final Logger log = LoggerFactory.getLogger(FacetCache.class);
 
+    /**
+     * 패싯을 센 조건. 값을 이어 붙인 문자열은 색상 · 종류 같은 요청 값에 따라 다른 조건의 키와 겹칠 수 있어
+     * 항목마다 따로 비교한다(#612). 안 건 조건은 null 이다.
+     */
+    record Key(String categoryCode, String subcategoryCode, String colourCode, String productType,
+               Long minPrice, Long maxPrice, Boolean featured, boolean inStockOnly) {
+    }
+
     private record Entry(FacetView view, long expiresAtNanos) {
     }
 
-    private final Map<String, Entry> cache = new ConcurrentHashMap<>();
+    private final Map<Key, Entry> cache = new ConcurrentHashMap<>();
     private final long ttlNanos;
     private final int maxEntries;
     private final Counter hits;
@@ -64,7 +72,7 @@ public class FacetCache {
      * <p>{@code TTL=0} 이면 항상 {@code loader} 를 부른다 — <b>끄는 것이 측정의 기준선</b>이기 때문이다
      * (비교하려면 같은 하네스로 켠 것과 끈 것을 둘 다 재야 한다).
      */
-    public FacetView get(String key, Supplier<FacetView> loader) {
+    public FacetView get(Key key, Supplier<FacetView> loader) {
         if (ttlNanos == 0) {
             return loader.get();
         }

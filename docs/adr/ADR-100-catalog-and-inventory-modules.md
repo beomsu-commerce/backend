@@ -103,6 +103,9 @@ order ──→ catalog ──→ inventory ──→ queue
   - HTTP 상태는 코드로 정해지고(`GlobalExceptionHandler`) 취소 실패 기록도 `DomainException`의 코드를 적으므로 바뀌지 않음
   - `CancelService.pending`은 예외가 `OrderException`인지로 202 응답의 문구를 가름. 재고 예외도 같은 문구가 나가도록 `InventoryException`을 더함. `DomainException`으로 넓히면 결제와 포인트 예외의 문구까지 바뀜
 - `CatalogDocs`의 색인 SQL은 `products`와 `stock`을 조인한 채로 둠. 둘로 나누면 재색인의 질의 수가 늘어남. 모듈 시험이 보지 못하는 결합이라 여기 적음
+- 검색어 없는 목록과 패싯의 품절 제외(#612)도 `ProductRepository`의 네이티브 SQL이 `stock`을 읽음. `not exists`로 `product_id`와 `quantity`만 읽고 쓰지 않음. 모듈 시험이 보지 못하므로 두 열을 바꿀 때 `CatalogDocs`와 함께 고침
+  - 품절 id를 `StockLevels`로 받아 `not in`으로 빼는 안은 품절이 늘수록 요청마다의 전송량과 SQL이 커짐. 상한을 두면 상한을 넘는 품절이 섞임
+  - `inStock`이 없거나 false인 요청의 질의는 그대로임
 
 ## 6. 저장소를 떼는 조건
 지금은 떼지 않음. 저장소를 나눴다가 [다시 합친 곳](https://engineering.block.xyz/blog/from-polyrepo-fragmentation-to-monorepo-leverage)이 적은 비용은 조율과 의존성 버전 충돌이었음. 저장소를 나눈 글의 전제는 전담 팀과 독립 배포였고 여기에는 없음

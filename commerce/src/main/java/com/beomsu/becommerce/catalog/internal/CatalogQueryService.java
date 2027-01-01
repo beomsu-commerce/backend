@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -166,30 +167,49 @@ public class CatalogQueryService {
     /**
      * {@code inStock} 이 true 면 재고 있는 상품만. 검색어가 있으면 <b>필터와 함께</b> 건다(#244) — 전에는 검색어가
      * 다른 필터를 모두 무시했다. 추천(featured)은 검색 필터가 아니다.
+     *
+     * <p>끝 위치 {@code (page + 1) * size} 가 {@code int} 를 넘는 쪽은 DB 와 검색 엔진이 받지 못한다(#612). 첫 쪽의
+     * 총수에 빈 목록을 붙여 답한다. 끝을 조금 넘긴 쪽이 주는 답과 같다.
      */
     public ProductPageView products(String category, String q, Boolean featured,
                                     String colour, String productType,
                                     Long minPrice, Long maxPrice, Boolean inStock, String sort, int page, int size) {
+        int pageNumber = Math.max(page, 0);
+        int pageSize = clampSize(size);
+        if ((pageNumber + 1L) * pageSize > Integer.MAX_VALUE) {
+            ProductPageView first = productsWithinRange(category, q, featured, colour, productType,
+                    minPrice, maxPrice, inStock, sort, 0, pageSize);
+            return ProductPageView.of(List.of(), pageNumber, pageSize, first.totalElements(), first.totalPages());
+        }
+        return productsWithinRange(category, q, featured, colour, productType,
+                minPrice, maxPrice, inStock, sort, pageNumber, pageSize);
+    }
+
+    private ProductPageView productsWithinRange(String category, String q, Boolean featured,
+                                                String colour, String productType, Long minPrice, Long maxPrice,
+                                                Boolean inStock, String sort, int page, int size) {
         if (q != null && !q.isBlank()) {
             // 한국어·미국식 검색어를 카탈로그의 말로 고친다(#260). 한국어 색상은 색상 필터가 된다
             QueryRewriter.Rewritten r = rewrite(q.trim());
             String effectiveColour = colour == null || colour.isBlank() ? r.colourCode() : colour;
             if (!r.text().isBlank()) {
                 return search(r.text(), searchFilters(category, effectiveColour, productType, minPrice, maxPrice, inStock),
-                        sort, Math.max(page, 0), clampSize(size));
+                        sort, page, size);
             }
             if (r.colourCode() != null) {
                 colour = effectiveColour;                    // 검색어가 전부 필터로 바뀌었다 → 목록으로
                 q = null;
             } else {
                 return search(q.trim(), searchFilters(category, colour, productType, minPrice, maxPrice, inStock),
-                        sort, Math.max(page, 0), clampSize(size));
+                        sort, page, size);
             }
         }
-        Pageable pageable = PageRequest.of(Math.max(page, 0), clampSize(size), sortOf(sort));
         String[] axis = categoryAxis(category);
-        Page<Product> result = productRepository.search(axis[0], axis[1], blankToNull(colour),
-                blankToNull(productType), minPrice, maxPrice, featured, pageable);
+        Page<Product> result = Boolean.TRUE.equals(inStock)
+                ? productRepository.searchInStock(axis[0], axis[1], blankToNull(colour), blankToNull(productType),
+                        minPrice, maxPrice, featured, PageRequest.of(page, size, columnSortOf(sort)))
+                : productRepository.search(axis[0], axis[1], blankToNull(colour), blankToNull(productType),
+                        minPrice, maxPrice, featured, PageRequest.of(page, size, sortOf(sort)));
         return toPageView(result);
     }
 
@@ -243,19 +263,19 @@ public class CatalogQueryService {
     public FacetView facets(String q, String category, String colour, String productType,
                             Long minPrice, Long maxPrice, Boolean inStock) {
         if (q == null || q.isBlank()) {
-            return facets(category, null, colour, productType, minPrice, maxPrice);
+            return listFacets(category, null, colour, productType, minPrice, maxPrice, inStock);
         }
         QueryRewriter.Rewritten r = rewrite(q.trim());
         String effectiveColour = colour == null || colour.isBlank() ? r.colourCode() : colour;
         if (r.text().isBlank() && r.colourCode() != null) {
-            return facets(category, null, effectiveColour, productType, minPrice, maxPrice);
+            return listFacets(category, null, effectiveColour, productType, minPrice, maxPrice, inStock);
         }
         String text = r.text().isBlank() ? q.trim() : r.text();
         SearchFilters filters = searchFilters(category, effectiveColour, productType, minPrice, maxPrice, inStock);
         SearchFacets counts = productSearch.filtersInEngine()
                 ? productSearch.facets(text, filters)
                 : candidateFiltering.facets(productSearch, text, filters);
-        Map<String, String> names = colourNames();
+        Map<String, String> names = colourNames(counts.colours().keySet());
         return new FacetView(facetList(counts.colours(), names), facetList(counts.productTypes(), Map.of()));
     }
 
@@ -266,15 +286,25 @@ public class CatalogQueryService {
                 .toList();
     }
 
-    /** 색상 코드 → 이름. 20종이라 한 번 읽어 둔다. */
-    private Map<String, String> colourNames() {
+    /**
+     * 색상 코드 → 이름. 20종이라 읽어 두고, 모르는 코드가 나올 때만 다시 읽는다(#612).
+     * 다시 읽어도 이름이 없는 코드는 코드를 이름으로 담아 둔다. 그래야 요청마다 다시 읽지 않는다.
+     * 그 코드에 나중에 이름이 생기면, 다른 모르는 코드가 나오거나 다시 띄울 때 바뀐다.
+     */
+    private Map<String, String> colourNames(Set<String> codes) {
         Map<String, String> cached = colourNames;
-        if (cached == null) {
-            cached = productRepository.colourFacet(null, null, null, null, null, null).stream()
-                    .collect(Collectors.toMap(FacetCount::getCode, FacetCount::getName, (x, y) -> x));
-            colourNames = cached;
+        if (cached != null && cached.keySet().containsAll(codes)) {
+            return cached;
         }
-        return cached;
+        // 앞서 담아 둔 것을 버리지 않는다. 버리면 이름 없는 코드 둘이 번갈아 나올 때마다 다시 읽는다
+        Map<String, String> names = cached == null ? new HashMap<>() : new HashMap<>(cached);
+        // 개수 내림차순이라, 한 코드에 이름이 둘이면 먼저 나온 쪽이 상품이 많은 이름이다
+        names.putAll(productRepository.colourFacet(null, null, null, null, null, null).stream()
+                .filter(f -> f.getName() != null)
+                .collect(Collectors.toMap(FacetCount::getCode, FacetCount::getName, (common, rarer) -> common)));
+        codes.forEach(code -> names.putIfAbsent(code, code));
+        colourNames = Map.copyOf(names);
+        return names;
     }
 
     /**
@@ -317,17 +347,34 @@ public class CatalogQueryService {
      */
     public FacetView facets(String category, Boolean featured, String colour, String productType,
                             Long minPrice, Long maxPrice) {
+        return listFacets(category, featured, colour, productType, minPrice, maxPrice, null);
+    }
+
+    /**
+     * 검색어 없는 패싯. {@code inStock} 이 true 면 품절을 빼고 센다(#612).
+     *
+     * <p>이 결과도 {@link FacetCache} 를 거친다. 재고가 바뀌어도 비우지 않으므로 TTL(기본 60초) 동안 낡을 수 있다.
+     * 캐시를 건너뛰면 품절 조건이 붙은 집계 두 번이 요청마다 돈다.
+     */
+    public FacetView listFacets(String category, Boolean featured, String colour, String productType,
+                                Long minPrice, Long maxPrice, Boolean inStock) {
+        boolean inStockOnly = Boolean.TRUE.equals(inStock);
         String[] axis = categoryAxis(category);
         // **요청마다 세지 않는다**(ADR-044). 패싯은 카탈로그가 바뀔 때만 달라지는데, 실측에서
         // 패싯이 페이지 지연의 82~90% 를 차지했다. 키는 필터 조합이다 — 값이 아니라 **조합**이 키다.
-        String key = String.join("|", String.valueOf(axis[0]), String.valueOf(axis[1]),
-                String.valueOf(blankToNull(colour)), String.valueOf(blankToNull(productType)),
-                String.valueOf(minPrice), String.valueOf(maxPrice), String.valueOf(featured));
+        FacetCache.Key key = new FacetCache.Key(axis[0], axis[1], blankToNull(colour), blankToNull(productType),
+                minPrice, maxPrice, featured, inStockOnly);
         return facetCache.get(key, () -> {
-            List<FacetCount> colours = productRepository.colourFacet(axis[0], axis[1],
-                    blankToNull(productType), minPrice, maxPrice, featured);
-            List<FacetCount> productTypes = productRepository.typeFacet(axis[0], axis[1],
-                    blankToNull(colour), minPrice, maxPrice, featured);
+            List<FacetCount> colours = inStockOnly
+                    ? productRepository.colourFacetInStock(axis[0], axis[1],
+                            blankToNull(productType), minPrice, maxPrice, featured)
+                    : productRepository.colourFacet(axis[0], axis[1],
+                            blankToNull(productType), minPrice, maxPrice, featured);
+            List<FacetCount> productTypes = inStockOnly
+                    ? productRepository.typeFacetInStock(axis[0], axis[1],
+                            blankToNull(colour), minPrice, maxPrice, featured)
+                    : productRepository.typeFacet(axis[0], axis[1],
+                            blankToNull(colour), minPrice, maxPrice, featured);
             return new FacetView(colours, productTypes);
         });
     }
@@ -430,6 +477,17 @@ public class CatalogQueryService {
 
     private static int clampSize(int size) {
         return Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
+    }
+
+    /** 같은 정렬을 {@code products} 표의 컬럼 이름으로. 네이티브 SQL 은 속성 이름을 컬럼으로 바꿔 주지 않는다. */
+    private static Sort columnSortOf(String sort) {
+        return Sort.by(sortOf(sort).stream()
+                .map(order -> order.withProperty(switch (order.getProperty()) {
+                    case "createdAt" -> "created_at";
+                    case "productId" -> "product_id";
+                    default -> order.getProperty();
+                }))
+                .toList());
     }
 
     /** 정렬 키를 Sort로 옮긴다. 알 수 없는 키는 신상품순으로 떨어뜨린다(500을 내지 않는다). */
