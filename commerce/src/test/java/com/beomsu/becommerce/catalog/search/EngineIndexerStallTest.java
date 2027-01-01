@@ -2,6 +2,8 @@ package com.beomsu.becommerce.catalog.search;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
@@ -21,6 +23,8 @@ import java.util.List;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.kafka.event.ConsumerStoppedEvent;
+import org.springframework.kafka.listener.MessageListenerContainer;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.ExpectedCount;
@@ -32,6 +36,7 @@ import org.springframework.web.client.RestClientException;
 class EngineIndexerStallTest {
 
     private static final String METRIC = "catalog.search.indexer.stalled.seconds";
+    private static final String GROUP = "catalog-search-engine-indexer";
 
     private Instant now = Instant.parse("2027-01-01T00:00:00Z");
     private final Clock clock = new Clock() {
@@ -114,6 +119,51 @@ class EngineIndexerStallTest {
         assertThat(stalled()).isZero();
         pass(10);
         assertThat(stalled()).isEqualTo(10);
+    }
+
+    private static ConsumerStoppedEvent stoppedEvent(String groupId, ConsumerStoppedEvent.Reason reason) {
+        MessageListenerContainer container = mock(MessageListenerContainer.class);
+        when(container.getGroupId()).thenReturn(groupId);
+        return new ConsumerStoppedEvent(container, container, reason);
+    }
+
+    @Test
+    @DisplayName("색인기 컨테이너가 정상으로 멈추면 0, 오류로 멈추면 처음 실패한 때부터 계속 잰다")
+    void onlyNormalStopClearsTheStall() {
+        engineDown(1);
+        fail(0);
+        pass(100);
+
+        indexer.stopped(stoppedEvent(GROUP, ConsumerStoppedEvent.Reason.AUTH));
+        pass(1);
+        assertThat(stalled()).isEqualTo(101);
+
+        indexer.stopped(stoppedEvent(GROUP, ConsumerStoppedEvent.Reason.NORMAL));
+        assertThat(stalled()).isZero();
+    }
+
+    @Test
+    @DisplayName("다른 그룹의 컨테이너가 멈춘 것은 보지 않는다")
+    void ignoresOtherContainers() {
+        indexer.stopped(stoppedEvent("other", ConsumerStoppedEvent.Reason.AUTH));
+        pass(10);
+        assertThat(stalled()).isZero();
+
+        engineDown(1);
+        fail(0);
+        pass(10);
+        indexer.stopped(stoppedEvent("other", ConsumerStoppedEvent.Reason.NORMAL));
+        assertThat(stalled()).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("시계가 뒤로 가도 0 아래로 내려가지 않는다")
+    void neverNegative() {
+        engineDown(1);
+        fail(0);
+        pass(-30);
+
+        assertThat(stalled()).isZero();
     }
 
     @Test
