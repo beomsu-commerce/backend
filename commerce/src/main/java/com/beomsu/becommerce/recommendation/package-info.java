@@ -23,7 +23,8 @@
  * 과부하 상황에서 폴백이 두 번째 병목이 된다(그래서 실제 시스템도 이 값을 캐시한다).
  *
  * <p><b>경계</b>: 의존은 {@code shared}(에러 코드) · {@code personalization}(최근 활동) ·
- * {@code inventory}(제약의 원천인 재고) · {@code order}(상품 사실과 구매 이력) · {@code experiment}이다.
+ * {@code inventory}(제약의 원천인 재고) · {@code catalog}(상품 사실) · {@code order}(구매 이력) ·
+ * {@code experiment}이다.
  * 다른 모듈은 루트에 열어 둔 타입으로만 접근한다(ADR-018). 그 모듈들은 이 모듈을 의존하지 않으므로
  * 순환이 없고, 어떤 모듈도 이 모듈을 의존하지 않으므로 통째로 떼어낼 수 있다.
  *
@@ -33,6 +34,6 @@
  * 재고를 바꾸는 것(실험 계기) 모두 inventory 가 소유한다. 판단과 대가는 ADR-039, 모듈을 나눈 결정은 ADR-100.
  */
 @org.springframework.modulith.ApplicationModule(
-        allowedDependencies = { "shared", "personalization", "order", "inventory", "experiment" }
+        allowedDependencies = { "shared", "personalization", "order", "catalog", "inventory", "experiment" }
 )
 package com.beomsu.becommerce.recommendation;

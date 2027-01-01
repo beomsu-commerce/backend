@@ -1,7 +1,7 @@
 package com.beomsu.becommerce.wishlist;
 
-import com.beomsu.becommerce.order.ProductCatalogFacts;
-import com.beomsu.becommerce.order.ProductCatalogFacts.ProductCardFacts;
+import com.beomsu.becommerce.catalog.ProductCatalogFacts;
+import com.beomsu.becommerce.catalog.ProductCatalogFacts.ProductCardFacts;
 import com.beomsu.becommerce.wishlist.internal.WishlistException;
 import com.beomsu.becommerce.wishlist.internal.WishlistItem;
 import com.beomsu.becommerce.wishlist.internal.WishlistRepository;

@@ -29,10 +29,11 @@
  * {@code effectiveAt}과 단조 증가 {@code seq}를 실어 시청자에게 보낸다 — 근거는 ADR-084.
  * 상품 이름·실존 확인은 {@link com.beomsu.becommerce.live.ProductLookup}(media가 정의한
  * 포트, shorts의 같은 이름 포트와 같은 이유로 live가 따로 둔다)으로만 하고, 구현은 commerce
- * 쪽({@code LiveProductLookupAdapter}, order의 {@code ProductCatalogFacts}를 감싼다)에
- * 있다 — 그래서 {@code order}가 allowedDependencies에 추가됐다(shorts와 같은 이유).
+ * 쪽({@code LiveProductLookupAdapter}, catalog의 {@code ProductCatalogFacts}를 감싼다)에
+ * 있다. 그래서 {@code catalog}가 allowedDependencies에 있다(shorts와 같은 이유). {@code order}는 방송 특가
+ * 주문과 결제 결과 조회 어댑터가 쓴다.
  */
 @org.springframework.modulith.ApplicationModule(
-        allowedDependencies = { "shared", "order" }
+        allowedDependencies = { "shared", "order", "catalog" }
 )
 package com.beomsu.becommerce.live;

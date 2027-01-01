@@ -220,6 +220,7 @@ Kafka를 거치는 경로가 켜지는 조건. 모두 `kafka` 프로파일이 �
 | --- | --- | --- |
 | 결제 코어 | `order`, `payment` | 주문 상태머신, 체크아웃 사가, 승인·취소·웹훅·미확정 복구 |
 | 자금 정합성 | `ledger`, `escrow`, `settlement`, `reconciliation` | 복식부기, 자금 보류, 정산, 외부 기록 대사 |
+| 상품·재고 | `catalog`, `inventory` | 상품·카테고리·리뷰·검색, 재고 수량·예약·차감 |
 | 결제 수단 | `point`, `wallet`, `subscription` | 포인트·선불 월렛·빌링키 정기결제 |
 | 운영 안전장치 | `fraud`, `dispute`, `notification`, `audit` | 이상거래 심사, 차지백, 멱등 소비·DLQ, 감사 로그 |
 | 플랫폼 | `member`, `queue`, `receipt`, `shared` | 회원·권한, 선착순 대기열, 현금영수증, 공통 값 타입 |

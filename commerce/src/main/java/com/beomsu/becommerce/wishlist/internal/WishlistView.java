@@ -1,6 +1,6 @@
 package com.beomsu.becommerce.wishlist.internal;
 
-import com.beomsu.becommerce.order.ProductCatalogFacts.ProductCardFacts;
+import com.beomsu.becommerce.catalog.ProductCatalogFacts.ProductCardFacts;
 
 import java.time.Instant;
 

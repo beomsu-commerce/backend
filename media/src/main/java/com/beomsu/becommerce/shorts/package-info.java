@@ -15,11 +15,10 @@
  *
  * <p>영상 하나에 상품을 여러 개 연결·해제할 수 있다(R25) — 상품 실존 확인과 조회 응답의
  * 이름·가격은 {@link com.beomsu.becommerce.shorts.ProductLookup}(media가 정의한 포트)로만
- * 얻는다. 구현은 commerce 쪽({@code ShortsProductLookupAdapter}, order의
+ * 얻는다. 구현은 commerce 쪽({@code ShortsProductLookupAdapter}, catalog의
  * {@code ProductCatalogFacts}를 감싼다)에 있지만 media 코드는 그 존재를 모른다 — Gradle
- * 순환 의존을 피하려고 의존을 역전했다(ADR-080). Modulith 관점에서는 이전과 같은 모듈
- * 경계이므로 {@code allowedDependencies}는 그대로 {@code shared}·{@code order}다(어댑터가
- * 물리적으로 commerce에 있어도 패키지 이름은 같다).
+ * 순환 의존을 피하려고 의존을 역전했다(ADR-080). Modulith 관점에서는 어댑터가 물리적으로
+ * commerce에 있어도 같은 패키지라 {@code allowedDependencies}는 {@code shared}·{@code catalog}다(ADR-100).
  *
  * <p>{@link com.beomsu.becommerce.shorts.web.ShortsFeedController}가 READY 숏폼만 id
  * 내림차순(최신순)으로 커서 페이지네이션해 내준다(R26) — 비로그인도 호출할 수 있게
@@ -50,6 +49,6 @@
  * {@link com.beomsu.becommerce.shorts.ProductLookup} 같은 포트를 추가로 정의한다.
  */
 @org.springframework.modulith.ApplicationModule(
-        allowedDependencies = { "shared", "order" }
+        allowedDependencies = { "shared", "catalog" }
 )
 package com.beomsu.becommerce.shorts;

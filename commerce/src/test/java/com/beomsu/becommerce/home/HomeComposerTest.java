@@ -1,7 +1,7 @@
 package com.beomsu.becommerce.home;
 
 import com.beomsu.becommerce.home.internal.ImpressionRecorder;
-import com.beomsu.becommerce.order.ProductCatalogFacts;
+import com.beomsu.becommerce.catalog.ProductCatalogFacts;
 import com.beomsu.becommerce.personalization.RecentActivityFacts;
 import com.beomsu.becommerce.recommendation.RecommendationFacts;
 import org.junit.jupiter.api.BeforeEach;

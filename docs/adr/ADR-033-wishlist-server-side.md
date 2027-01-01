@@ -3,6 +3,7 @@
 - 상태: 채택
 - 날짜: 2026-09-20
 - 관련: `wishlist` 모듈, `V58`, [ADR-018](ADR-018-module-internal-packages.md), [ADR-031](ADR-031-storefront-catalog-read-api.md), `docs/09-ERD-설계.md` §12.8, `docs/10-API-스펙.md` §10
+- 변경: 2027-01-02 상품과 `ProductCatalogFacts`는 `catalog` 모듈로 옮김. `wishlist`는 `order` 대신 `catalog`에 의존함. [ADR-100](ADR-100-catalog-and-inventory-modules.md)
 
 ## 맥락
 

@@ -6,7 +6,7 @@ import java.util.List;
 /**
  * media(shorts)가 상품 정보를 읽기 위한 포트(R32, ADR-080).
  *
- * <p>media는 commerce의 카탈로그({@code order.ProductCatalogFacts})를 전혀 모른다 — 알면
+ * <p>media는 commerce의 카탈로그({@code catalog.ProductCatalogFacts})를 전혀 모른다. 알면
  * commerce(이미 media에 의존)와 순환이 생긴다. 그래서 media가 이 포트를 스스로 정의하고
  * (의존성 역전), 구현(어댑터)은 commerce 쪽에 둔다 — 같은 패키지({@code com.beomsu.becommerce.shorts})
  * 지만 물리적으로 commerce 모듈에 있는 {@code ShortsProductLookupAdapter}가 그것이다.

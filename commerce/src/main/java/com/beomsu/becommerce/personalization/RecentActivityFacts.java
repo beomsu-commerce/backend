@@ -13,7 +13,7 @@ import java.util.List;
  * {@code personalization.internal}이라 밖에서 import할 수 없다. 그렇다고 {@code ContextStore}를 열면
  * <b>쓰기 경로까지</b> 열려 남의 컨텍스트를 밖에서 고칠 수 있게 된다. 그래서 이 모듈이
  * <b>무엇을 남에게 보여줄지 스스로 정해</b> 읽기 전용으로만 노출한다 —
- * {@code order.ProductCatalogFacts}·{@code order.OrderTimelineFacts}와 같은 이유, 같은 방식이다(ADR-018).
+ * {@code catalog.ProductCatalogFacts}·{@code order.OrderTimelineFacts}와 같은 이유, 같은 방식이다(ADR-018).
  *
  * <p>내부 타입({@code OnlineContext})을 그대로 넘기지 않고 <b>상품 id 목록만</b> 내보낸다. 추천이
  * 알아야 하는 것은 "무엇을 봤는가"뿐이고, 순번·적용 시각 같은 내부 사정은 넘길 이유가 없다.

@@ -1,6 +1,6 @@
 package com.beomsu.becommerce.recommendation.internal;
 
-import com.beomsu.becommerce.order.ProductCatalogFacts;
+import com.beomsu.becommerce.catalog.ProductCatalogFacts;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;

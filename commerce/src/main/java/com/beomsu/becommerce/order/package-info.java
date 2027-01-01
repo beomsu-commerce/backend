@@ -14,10 +14,12 @@
  *
  * <p>재고는 inventory 모듈이 소유한다(ADR-100). 주문 흐름은 그 모듈의 예약과 차감을 같은 트랜잭션에서 부른다.
  *
+ * <p>상품은 catalog 모듈이 소유한다(ADR-100). 주문 생성은 이름, 가격, 판매자를 {@code ProductCatalogFacts}로 읽는다.
+ *
  * <p>게이트 상품(선착순 이벤트 대상)의 주문 생성 시 대기열 입장권을 서버가 강제 검증하기 위해
  * queue 모듈에 의존한다 — queue는 아무 모듈에도 의존하지 않으므로(allowedDependencies={}) 순환 없음.
  */
 @org.springframework.modulith.ApplicationModule(
-        allowedDependencies = { "shared", "payment", "point", "escrow", "queue", "wallet", "inventory" }
+        allowedDependencies = { "shared", "payment", "point", "escrow", "queue", "wallet", "catalog", "inventory" }
 )
 package com.beomsu.becommerce.order;

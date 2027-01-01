@@ -3,6 +3,7 @@
 - 상태: **채택**
 - 날짜: 2026-10-08
 - 관련: R32, [ADR-049](ADR-049-repo-layout-by-area.md)(저장소 영역 분리), [ADR-029](ADR-029-deployment-unit-vs-service-boundary.md)(배포 단위 분리), [ADR-018](ADR-018-module-internal-packages.md)(모듈 공개 API), `commerce/settings.gradle`, `media/build.gradle`
+- 변경: 2027-01-02 `ProductCatalogFacts`는 `catalog` 모듈로 옮김. `shorts`의 허용 의존은 `shared`, `catalog`. [ADR-100](ADR-100-catalog-and-inventory-modules.md)
 
 ## 맥락
 

@@ -10,7 +10,7 @@
  * 어떻게 채울 것인가"를 정한다. 후자는 관련도만으로 결정되지 않는다(다양성·재고·행 상한이 서로 충돌한다).
  * 그래서 경계를 나누고, 추천은 {@link com.beomsu.becommerce.recommendation.RecommendationFacts}로만 본다.
  *
- * <p><b>경계</b>: 의존은 {@code recommendation}(추천 코어) · {@code order}(상품 카드·재고) ·
+ * <p><b>경계</b>: 의존은 {@code recommendation}(추천 코어) · {@code catalog}(상품 카드·재고) ·
  * {@code personalization}(최근 활동) · {@code shared}다. 각각 루트에 열어 둔 포트로만 접근한다(ADR-018).
  * 어떤 모듈도 이 모듈을 의존하지 않으므로 <b>통째로 떼어낼 수 있다</b> — 홈을 별도 서비스로 뺄 때
  * 바뀌는 것은 배포 단위지 이 모듈의 코드가 아니다.
@@ -20,6 +20,6 @@
  * 이 모듈이 만드는 것은 <b>구조</b>이고, 그 구조가 만드는 가치는 온라인 A/B의 몫으로 남긴다.
  */
 @org.springframework.modulith.ApplicationModule(
-        allowedDependencies = { "shared", "recommendation", "order", "personalization" }
+        allowedDependencies = { "shared", "recommendation", "catalog", "personalization" }
 )
 package com.beomsu.becommerce.home;
