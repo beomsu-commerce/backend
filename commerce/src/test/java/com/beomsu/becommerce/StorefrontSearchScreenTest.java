@@ -1,7 +1,9 @@
 package com.beomsu.becommerce;
 
+import com.beomsu.becommerce.catalog.internal.CatalogQueryService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -15,6 +17,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @DisplayName("스토어 검색 화면")
 class StorefrontSearchScreenTest {
+
+    /** 정렬한 검색이 후보를 자르는 수. 서버 상수가 바뀌면 화면의 숫자와 문구도 같이 바꾸게 여기서 읽는다. */
+    private static final Object SORT_CANDIDATES =
+            ReflectionTestUtils.getField(CatalogQueryService.class, "SORT_CANDIDATES");
 
     private static String read(String name) throws IOException {
         return Files.readString(RepoRoot.resolve("commerce/src/main/resources/static/" + name), StandardCharsets.UTF_8);
@@ -35,6 +41,16 @@ class StorefrontSearchScreenTest {
                 .contains("var sort = SORTS.indexOf(Store.qs('sort')) < 0 ? '' : Store.qs('sort');")
                 .contains("(sort ? '&sort=' + sort : '')")
                 .doesNotContain("Store.qs('sort') || 'newest'");
+    }
+
+    @Test
+    @DisplayName("정렬을 고른 검색의 총수가 후보 수와 같을 때만 상위 후보 안에서 정렬했다고 알린다")
+    void sortedSearchSaysItSortedWithinCandidates() throws IOException {
+        assertThat(read("search.html"))
+                .contains("<p class=\"muted\" id=\"sort-note\" style=\"font-size:13px\" hidden>검색어와 가장 잘 맞는 상품 "
+                        + SORT_CANDIDATES + "개 안에서 정렬했습니다.</p>")
+                .contains("var SORT_CANDIDATES = " + SORT_CANDIDATES + ";")
+                .contains("document.getElementById('sort-note').hidden = !(sort && d.totalElements === SORT_CANDIDATES);");
     }
 
     @Test

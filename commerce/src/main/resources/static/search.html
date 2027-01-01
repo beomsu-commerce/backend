@@ -30,6 +30,8 @@
       </label>
     </div>
 
+    <p class="muted" id="sort-note" style="font-size:13px" hidden>검색어와 가장 잘 맞는 상품 500개 안에서 정렬했습니다.</p>
+
     <div class="grid" id="grid"></div>
     <div class="pager" id="pager"></div>
   </div>
@@ -40,6 +42,8 @@
 <script src="assets/store.js"></script>
 <script>
   var SIZE = 12;
+  // 서버가 정렬한 검색에서 후보로 삼는 수(CatalogQueryService.SORT_CANDIDATES)
+  var SORT_CANDIDATES = 500;
   var q = Store.qs('q') || '';
   // 고르지 않았거나 모르는 값이면 sort 를 보내지 않는다. 서버가 관련도순으로 답한다
   var SORTS = ['newest', 'price_asc', 'price_desc', 'name'];
@@ -108,6 +112,8 @@
     }
 
     var d = r.data;
+    // 후보에서 잘린 검색의 총수는 500 이다. 전체를 정렬하는 LIKE 검색은 500 을 넘을 수 있어 그때는 알리지 않는다
+    document.getElementById('sort-note').hidden = !(sort && d.totalElements === SORT_CANDIDATES);
     document.getElementById('count').innerHTML = '검색 결과 <b>' + d.totalElements.toLocaleString() + '</b>개';
     document.getElementById('grid').innerHTML = d.items.length
       ? d.items.map(Store.productCard).join('')
