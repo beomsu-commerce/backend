@@ -22,6 +22,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.stream.LongStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -223,7 +224,8 @@ class CatalogListingGapsTest {
     @DisplayName("한도를 넘는 후보 자르기 쪽: 앞쪽 상품을 돌려주지 않는다")
     void hugeCandidatePageDoesNotWrapToTheFront() {
         ProductSearch like = fixedIds(LongStream.rangeClosed(1, 30).boxed().toList());
-        when(stockLevels.quantitiesOf(any())).thenReturn(Map.of());
+        when(stockLevels.quantitiesOf(any())).thenReturn(
+                LongStream.rangeClosed(1, 30).boxed().collect(Collectors.toMap(id -> id, id -> 1)));
 
         ProductPageView view = service(like)
                 .products(null, "dress", null, null, null, null, null, true, null, WRAPPING_PAGE, 20);

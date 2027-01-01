@@ -595,7 +595,7 @@ sequenceDiagram
 | `productType` | — | 상품 종류로 좁힘(예: `Dress`). H&M 영어 원문이고, 패싯 응답의 `productTypes[].code` |
 | `minPrice` | — | 최소 가격(원, 포함). 정수 |
 | `maxPrice` | — | 최대 가격(원, 포함). 정수 |
-| `inStock` | — | `true`면 재고 있는 상품만. 재고 행이 없는 상품은 있음으로 본다 |
+| `inStock` | — | `true`면 재고 있는 상품만. 재고 행이 없는 상품은 품절이다 |
 | `sort` | `q`가 있으면 `relevance`, 없으면 `newest` | `relevance`(`q`와 함께)·`newest`·`price_asc`·`price_desc`·`name`. 모르는 값은 `newest`로 처리(500을 내지 않음). `q`가 있고 `relevance`가 아니면 관련도 상위 500개 안에서 정렬 |
 | `page` | `0` | 0부터 시작. `(page+1)×size`가 int 최댓값을 넘으면 `items`가 빈 목록 |
 | `size` | `20` | 최대 60으로 상한 |
@@ -652,7 +652,7 @@ sequenceDiagram
   → 저장소를 옮길 때(S3·CDN) 설정만 바꾸면 되도록 URL 전체 대신 경로를 둔다.
   → 이미지가 없는 상품은 `null`이고 화면은 폴백을 그린다.
   → 이미지가 있는 상품은 카탈로그의 99.6%다(2026-09-22 실측, personalization 저장소의 `personalization/docs/runs/hm-images.md`).
-- `inStock`은 재고 0을 화면이 알아채 장바구니를 막게 하려고 싣는다.
+- `inStock`은 품절을 화면이 알아채 장바구니를 막게 하려고 싣는다. 재고 행이 있고 수량이 0보다 클 때만 `true`다.
   → 기본 재고 방식(`CHECK`)은 주문 생성에서 재고가 모자라면 `OUT_OF_STOCK`으로 거절한다. 같은 상품의 여러 줄은 수량을 합쳐 본다.
   → 재고를 잡지는 않고 승인 시점에 차감한다. 그 사이에 팔리면 승인에서 실패한다.
 
@@ -734,7 +734,7 @@ sequenceDiagram
 - `available`이 `false`면 상품 행이 사라진 찜이다(카탈로그가 상품을 은퇴시킨 경우).
   → 이때 `name`·`price`는 `null`이고 화면은 "판매 종료"로 그린다.
   → 목록에서 조용히 지우면 사용자가 "내 찜이 왜 없어졌지"를 알 수 없으므로 지우지 않는다.
-- `inStock`은 카탈로그 목록(§9)과 같은 뜻이다(재고 0이면 화면이 장바구니를 막는다).
+- `inStock`은 카탈로그 목록(§9)과 같은 뜻이다(`false`면 화면이 장바구니를 막는다).
 
 ```json
 // POST /api/v1/wishlist  body: {"productId": 126589012} → 200 (멱등)

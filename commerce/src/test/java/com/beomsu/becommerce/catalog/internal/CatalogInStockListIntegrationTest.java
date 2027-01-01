@@ -30,7 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** 검색어 없는 목록과 패싯의 품절 제외를 실제 MySQL 질의로 본다(#612). */
 @Tag("integration")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@DisplayName("카탈로그 목록 · 패싯 — inStock 이면 품절을 빼고, 재고 행이 없는 상품은 남긴다")
+@DisplayName("카탈로그 목록 · 패싯 — inStock 이면 품절과 재고 행이 없는 상품을 뺀다")
 class CatalogInStockListIntegrationTest {
 
     /** 시드와 겹치지 않는 종류 이름으로 이 테스트의 상품만 좁힌다. */
@@ -69,21 +69,22 @@ class CatalogInStockListIntegrationTest {
     }
 
     @Test
-    @DisplayName("목록: 품절만 빠지고 총수도 같이 줄며, 정렬과 쪽 나누기가 그대로 먹는다")
+    @DisplayName("목록: 품절과 행 없는 상품이 빠지고 총수도 같이 줄며, 정렬과 쪽 나누기가 그대로 먹는다")
     void list() {
         for (String sort : new String[]{"newest", "price_asc", "price_desc", "name"}) {
             JsonNode page = get("/api/v1/products?productType=" + TYPE + "&inStock=true&sort=" + sort);
             List<Long> expected = ids(get("/api/v1/products?productType=" + TYPE + "&sort=" + sort));
             expected.remove(SOLD_OUT);
-            assertThat(ids(page)).as(sort).hasSize(2).containsExactlyElementsOf(expected);
-            assertThat(page.get("totalElements").asLong()).isEqualTo(2);
+            expected.remove(NO_STOCK_ROW);
+            assertThat(ids(page)).as(sort).hasSize(1).containsExactlyElementsOf(expected);
+            assertThat(page.get("totalElements").asLong()).isEqualTo(1);
         }
         // 위의 비교는 두 질의가 같은 정렬 코드를 지나므로, 방향은 값으로 한 번 더 본다
         assertThat(ids(get("/api/v1/products?productType=" + TYPE + "&inStock=true&sort=price_desc")))
-                .containsExactly(NO_STOCK_ROW, STOCKED);
+                .containsExactly(STOCKED);
         JsonNode second = get("/api/v1/products?productType=" + TYPE + "&inStock=true&sort=price_asc&page=1&size=1");
-        assertThat(ids(second)).containsExactly(NO_STOCK_ROW);
-        assertThat(second.get("totalPages").asInt()).isEqualTo(2);
+        assertThat(ids(second)).isEmpty();
+        assertThat(second.get("totalPages").asInt()).isEqualTo(1);
 
         assertThat(get("/api/v1/products?productType=" + TYPE + "&inStock=false").get("totalElements").asLong())
                 .isEqualTo(3);
@@ -96,17 +97,17 @@ class CatalogInStockListIntegrationTest {
 
         JsonNode inStock = get("/api/v1/products/facets?productType=" + TYPE + "&inStock=true");
         assertThat(count(inStock, "colours", "black")).isEqualTo(1);
-        assertThat(count(inStock, "colours", "white")).isEqualTo(1);
+        assertThat(count(inStock, "colours", "white")).isZero();
         assertThat(count(get("/api/v1/products/facets?colour=black&inStock=true"), "productTypes", TYPE))
                 .isEqualTo(1);
     }
 
     @Test
-    @DisplayName("필터 조합마다 품절 제외 질의 셋이, 품절을 거르지 않는 목록에서 재고 0 이하를 뺀 것과 같다")
+    @DisplayName("필터 조합마다 품절 제외 질의 셋이, 품절을 거르지 않는 목록에서 재고가 있는 것만 남긴 것과 같다")
     void sameFiltersAsTheUnfilteredQuery() {
         seedEveryCombination();
-        Set<Long> soldOut = new HashSet<>(jdbc.queryForList(
-                "SELECT product_id FROM stock WHERE quantity <= 0", Long.class));
+        Set<Long> stocked = new HashSet<>(jdbc.queryForList(
+                "SELECT product_id FROM stock WHERE quantity > 0", Long.class));
         Pageable all = PageRequest.of(0, 10_000);
 
         for (int bits = 0; bits < 128; bits++) {
@@ -120,7 +121,7 @@ class CatalogInStockListIntegrationTest {
             String filters = Arrays.asList(category, subcategory, colour, type, min, max, featured).toString();
 
             List<Product> expected = available(products.search(
-                    category, subcategory, colour, type, min, max, featured, all), soldOut);
+                    category, subcategory, colour, type, min, max, featured, all), stocked);
             Page<Product> actual = products.searchInStock(
                     category, subcategory, colour, type, min, max, featured, all);
             assertThat(actual.getContent()).as(filters).extracting(Product::getProductId)
@@ -129,10 +130,10 @@ class CatalogInStockListIntegrationTest {
 
             assertThat(counts(products.colourFacetInStock(category, subcategory, type, min, max, featured)))
                     .as(filters).isEqualTo(countBy(available(products.search(
-                            category, subcategory, null, type, min, max, featured, all), soldOut), Product::getColourCode));
+                            category, subcategory, null, type, min, max, featured, all), stocked), Product::getColourCode));
             assertThat(counts(products.typeFacetInStock(category, subcategory, colour, min, max, featured)))
                     .as(filters).isEqualTo(countBy(available(products.search(
-                            category, subcategory, colour, null, min, max, featured, all), soldOut), Product::getProductType));
+                            category, subcategory, colour, null, min, max, featured, all), stocked), Product::getProductType));
         }
     }
 
@@ -157,8 +158,8 @@ class CatalogInStockListIntegrationTest {
         return (bits & bit) != 0;
     }
 
-    private static List<Product> available(Page<Product> page, Set<Long> soldOut) {
-        return page.stream().filter(product -> !soldOut.contains(product.getProductId())).toList();
+    private static List<Product> available(Page<Product> page, Set<Long> stocked) {
+        return page.stream().filter(product -> stocked.contains(product.getProductId())).toList();
     }
 
     private static Map<String, Long> countBy(List<Product> products, Function<Product, String> axis) {

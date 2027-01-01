@@ -38,9 +38,9 @@ FULL_COLUMNS = ("product_id", "name", "product_type", "description", "category_c
 
 
 def load_full():
-    """필터 필드까지(#244). 재고는 stock 에 행이 없으면 있음으로 본다(앱과 같은 규칙)."""
+    """필터 필드까지(#244). 재고는 stock 에 행이 없으면 품절이다(앱과 같은 규칙)."""
     sql = ("SELECT p.product_id, p.name, p.product_type, p.description, p.category_code, p.subcategory_code, "
-           "p.colour_code, p.price, COALESCE(s.quantity, 1) > 0 FROM products p LEFT JOIN stock s ON s.product_id = p.product_id")
+           "p.colour_code, p.price, COALESCE(s.quantity, 0) > 0 FROM products p LEFT JOIN stock s ON s.product_id = p.product_id")
     out = subprocess.run(
         ["docker", "exec", CONTAINER, "sh", "-c",
          f'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" --default-character-set=utf8mb4 -B -N becommerce -e "{sql}"'],

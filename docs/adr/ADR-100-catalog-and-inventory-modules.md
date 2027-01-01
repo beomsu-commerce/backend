@@ -2,6 +2,7 @@
 
 - 상태: 채택
 - 날짜: 2027-01-01
+- 변경: 2027-01-02 재고 행이 없는 상품을 상품 화면도 품절로 봄(#623). 5절의 해당 항목을 고침
 - 이슈: #605
 - 관련: [ADR-001](ADR-001-architecture-spring-modulith.md)(모듈형 모놀리스), [ADR-018](ADR-018-module-internal-packages.md)(모듈 공개 API), [ADR-029](ADR-029-deployment-unit-vs-service-boundary.md)(배포 단위와 저장소), [ADR-055](ADR-055-search-filters-in-engine-and-scale-limit.md)(검색 규모 한계), [ADR-080](ADR-080-media-gradle-submodule.md)(media 하위 모듈)
 
@@ -94,8 +95,8 @@ order ──→ catalog ──→ inventory ──→ queue
 
 - `home`, `wishlist`, `shorts`는 `order` 대신 `catalog`에 의존. `recommendation`과 `live`는 `catalog`를 더함. 추천은 `inventory`도 씀
 - `StockLevels`는 재고 행이 없는 상품을 답에서 뺌. 여러 상품은 `Map`에 없고 한 상품은 빈 `Optional`
-  - 행이 없을 때 상품 화면은 있음으로, 주문과 추천은 없음으로 봄([ADR-039](ADR-039-constraint-source-real-stock.md)). 0으로 채워 내주면 화면이 오류 없이 품절로 바뀜
-  - 규칙이 반대라 `StockAvailabilityFacts`에 합치지 않음
+  - 행이 없는 상품은 상품 화면, 검색, 주문, 추천이 모두 품절로 봄. 구매 가능은 재고 행이 있고 수량이 0보다 큰 상품. 읽기에 실패하면 빈 답 대신 예외가 올라감
+  - `StockAvailabilityFacts`는 팔 수 없는 id를 돌려주는 조회라 따로 둠
 - 주문 생성이 읽는 상품 값은 `ProductCatalogFacts`에 한 상품 조회 하나(이름, 가격, 판매자)를 더해 내줌. 없으면 빈 `Optional`이고 `CheckoutService`가 지금처럼 `OrderException`을 던짐
   - 주문 줄마다 한 번씩 읽는 지금 방식을 그대로 둠. 묶어서 읽으면 잘못된 줄이 여럿일 때 먼저 나오는 오류가 달라질 수 있음
   - `ProductRepository`를 공개하면 밖에서 가격을 고칠 수 있게 됨(ADR-018과 같은 이유)
@@ -103,7 +104,7 @@ order ──→ catalog ──→ inventory ──→ queue
   - HTTP 상태는 코드로 정해지고(`GlobalExceptionHandler`) 취소 실패 기록도 `DomainException`의 코드를 적으므로 바뀌지 않음
   - `CancelService.pending`은 예외가 `OrderException`인지로 202 응답의 문구를 가름. 재고 예외도 같은 문구가 나가도록 `InventoryException`을 더함. `DomainException`으로 넓히면 결제와 포인트 예외의 문구까지 바뀜
 - `CatalogDocs`의 색인 SQL은 `products`와 `stock`을 조인한 채로 둠. 둘로 나누면 재색인의 질의 수가 늘어남. 모듈 시험이 보지 못하는 결합이라 여기 적음
-- 검색어 없는 목록과 패싯의 품절 제외(#612)도 `ProductRepository`의 네이티브 SQL이 `stock`을 읽음. `not exists`로 `product_id`와 `quantity`만 읽고 쓰지 않음. 모듈 시험이 보지 못하므로 두 열을 바꿀 때 `CatalogDocs`와 함께 고침
+- 검색어 없는 목록과 패싯의 품절 제외(#612)도 `ProductRepository`의 네이티브 SQL이 `stock`을 읽음. `exists`로 `product_id`와 `quantity`만 읽고 쓰지 않음. 모듈 시험이 보지 못하므로 두 열을 바꿀 때 `CatalogDocs`와 함께 고침
   - 품절 id를 `StockLevels`로 받아 `not in`으로 빼는 안은 품절이 늘수록 요청마다의 전송량과 SQL이 커짐. 상한을 두면 상한을 넘는 품절이 섞임
   - `inStock`이 없거나 false인 요청의 질의는 그대로임
 

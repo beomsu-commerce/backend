@@ -70,7 +70,7 @@ public class CandidateFiltering {
             Product p = byId.get(id);
             if (p != null) {
                 rows.add(new Row(id, p.getCategoryCode(), p.getSubcategoryCode(), p.getColourCode(), p.getProductType(),
-                        p.getPrice(), qty.getOrDefault(id, 1) > 0));
+                        p.getPrice(), qty.getOrDefault(id, 0) > 0));
             }
         }
         return rows;
