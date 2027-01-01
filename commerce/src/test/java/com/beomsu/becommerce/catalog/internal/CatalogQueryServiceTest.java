@@ -52,7 +52,7 @@ class CatalogQueryServiceTest {
         // 캐시는 **통과시키는 목**으로 둔다 — 이 테스트가 보는 것은 "질의가 올바른 인자로 내려가는가"지
         // 캐시 동작이 아니다. 캐시 자체의 계약은 FacetCacheTest 가 본다.
         facetCache = mock(FacetCache.class);
-        when(facetCache.get(anyString(), any()))
+        when(facetCache.get(any(), any()))
                 .thenAnswer(invocation -> ((java.util.function.Supplier<?>) invocation.getArgument(1)).get());
         service = new CatalogQueryService(productRepository, categoryRepository, stockLevels,
                 reviewRepository, facetCache,

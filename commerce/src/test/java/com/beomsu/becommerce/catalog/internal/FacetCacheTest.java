@@ -25,6 +25,11 @@ class FacetCacheTest {
 
     private final FacetView view = new FacetView(List.of(), List.of());
 
+    /** 이름이 다르면 다른 조건인 키. */
+    private static FacetCache.Key key(String name) {
+        return new FacetCache.Key(name, null, null, null, null, null, null, false);
+    }
+
     private FacetCache cache(Duration ttl, int maxEntries) {
         return new FacetCache(new SimpleMeterRegistry(), ttl, maxEntries);
     }
@@ -35,9 +40,9 @@ class FacetCacheTest {
         FacetCache cache = cache(Duration.ofSeconds(60), 10);
         AtomicInteger loads = new AtomicInteger();
 
-        cache.get("k", () -> { loads.incrementAndGet(); return view; });
-        cache.get("k", () -> { loads.incrementAndGet(); return view; });
-        cache.get("k", () -> { loads.incrementAndGet(); return view; });
+        cache.get(key("k"), () -> { loads.incrementAndGet(); return view; });
+        cache.get(key("k"), () -> { loads.incrementAndGet(); return view; });
+        cache.get(key("k"), () -> { loads.incrementAndGet(); return view; });
 
         assertThat(loads.get()).isEqualTo(1);
     }
@@ -48,8 +53,8 @@ class FacetCacheTest {
         FacetCache cache = cache(Duration.ofSeconds(60), 10);
         AtomicInteger loads = new AtomicInteger();
 
-        cache.get("a", () -> { loads.incrementAndGet(); return view; });
-        cache.get("b", () -> { loads.incrementAndGet(); return view; });
+        cache.get(key("a"), () -> { loads.incrementAndGet(); return view; });
+        cache.get(key("b"), () -> { loads.incrementAndGet(); return view; });
 
         assertThat(loads.get()).isEqualTo(2);
     }
@@ -60,8 +65,8 @@ class FacetCacheTest {
         FacetCache cache = cache(Duration.ZERO, 10);
         AtomicInteger loads = new AtomicInteger();
 
-        cache.get("k", () -> { loads.incrementAndGet(); return view; });
-        cache.get("k", () -> { loads.incrementAndGet(); return view; });
+        cache.get(key("k"), () -> { loads.incrementAndGet(); return view; });
+        cache.get(key("k"), () -> { loads.incrementAndGet(); return view; });
 
         assertThat(loads.get()).isEqualTo(2);
     }
@@ -72,11 +77,11 @@ class FacetCacheTest {
         FacetCache cache = cache(Duration.ofSeconds(60), 2);
         AtomicInteger loads = new AtomicInteger();
 
-        cache.get("a", () -> { loads.incrementAndGet(); return view; });
-        cache.get("b", () -> { loads.incrementAndGet(); return view; });
+        cache.get(key("a"), () -> { loads.incrementAndGet(); return view; });
+        cache.get(key("b"), () -> { loads.incrementAndGet(); return view; });
         // 세 번째가 상한을 넘겨 캐시를 비운다 — 그러면 a 를 다시 물을 때 로더가 다시 돈다.
-        cache.get("c", () -> { loads.incrementAndGet(); return view; });
-        cache.get("a", () -> { loads.incrementAndGet(); return view; });
+        cache.get(key("c"), () -> { loads.incrementAndGet(); return view; });
+        cache.get(key("a"), () -> { loads.incrementAndGet(); return view; });
 
         assertThat(loads.get()).as("비운 뒤에는 다시 센다").isEqualTo(4);
     }

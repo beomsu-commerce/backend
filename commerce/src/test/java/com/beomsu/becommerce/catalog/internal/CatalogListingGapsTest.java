@@ -135,6 +135,28 @@ class CatalogListingGapsTest {
     }
 
     @Test
+    @DisplayName("패싯 캐시: 조건이 다른 요청은 값에 구분 문자나 null 이라는 글자가 있어도 서로의 결과를 받지 않는다")
+    void differentFacetConditionsDoNotShareAnEntry() {
+        // 각 질의가 받은 인자를 결과에 담아, 어느 조건으로 센 결과인지 드러낸다
+        when(products.colourFacet(any(), any(), any(), any(), any(), any())).thenAnswer(inv ->
+                List.of(colour("type=" + inv.getArgument(2), "x")));
+        when(products.typeFacet(any(), any(), any(), any(), any(), any())).thenAnswer(inv ->
+                List.of(colour(inv.getArgument(2) == null ? "no colour" : "colour=" + inv.getArgument(2), "x")));
+        CatalogQueryService service = service(mock(ProductSearch.class));
+
+        FacetView first = service.listFacets(null, null, "a|b", null, null, null, null);
+        FacetView second = service.listFacets(null, null, "a", "b|null", null, null, null);
+        FacetView none = service.listFacets(null, null, null, null, null, null, null);
+        FacetView literal = service.listFacets(null, null, "null", null, null, null, null);
+
+        assertThat(first.productTypes()).extracting(FacetCount::getCode).containsExactly("colour=a|b");
+        assertThat(second.productTypes()).extracting(FacetCount::getCode).containsExactly("colour=a");
+        assertThat(second.colours()).extracting(FacetCount::getCode).containsExactly("type=b|null");
+        assertThat(none.productTypes()).extracting(FacetCount::getCode).containsExactly("no colour");
+        assertThat(literal.productTypes()).extracting(FacetCount::getCode).containsExactly("colour=null");
+    }
+
+    @Test
     @DisplayName("한도를 넘는 목록 쪽: 빈 목록과 실제 총수, 큰 offset 은 DB 로 내려가지 않는다")
     void hugeListPageIsEmpty() {
         when(products.search(any(), any(), any(), any(), any(), any(), any(), any()))

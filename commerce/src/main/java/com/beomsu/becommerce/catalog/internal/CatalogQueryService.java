@@ -360,10 +360,9 @@ public class CatalogQueryService {
         String[] axis = categoryAxis(category);
         // **요청마다 세지 않는다**(ADR-044). 패싯은 카탈로그가 바뀔 때만 달라지는데, 실측에서
         // 패싯이 페이지 지연의 82~90% 를 차지했다. 키는 필터 조합이다 — 값이 아니라 **조합**이 키다.
-        String key = String.join("|", String.valueOf(axis[0]), String.valueOf(axis[1]),
-                String.valueOf(blankToNull(colour)), String.valueOf(blankToNull(productType)),
-                String.valueOf(minPrice), String.valueOf(maxPrice), String.valueOf(featured));
-        return facetCache.get(inStockOnly ? key + "|inStock" : key, () -> {
+        FacetCache.Key key = new FacetCache.Key(axis[0], axis[1], blankToNull(colour), blankToNull(productType),
+                minPrice, maxPrice, featured, inStockOnly);
+        return facetCache.get(key, () -> {
             List<FacetCount> colours = inStockOnly
                     ? productRepository.colourFacetInStock(axis[0], axis[1],
                             blankToNull(productType), minPrice, maxPrice, featured)
