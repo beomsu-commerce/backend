@@ -172,7 +172,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       # PR: 바뀐 모듈과 그 모듈에 기대는 모듈의 테스트만 돈다(#278). commerce 의 설정·마이그레이션·build.gradle 이 바뀌면 전부 돈다.
-      #     Modulith 가 보지 못하는 변경(테스트 도우미, media 제품 코드, 루트 빌드 파일, 모듈 밖 클래스, 전역 예외 처리, 요청 필터,
+      #     Modulith 가 보지 못하는 변경(테스트 도우미, media 제품 코드, 루트 빌드 파일, 모듈 밖 클래스, 전역 예외 처리, 요청 필터와 인증,
       #     지운 제품 클래스)도 전부 돈다(#611). 목록과 까닭은 tools/ci_modulith_scope.py 에 있다.
       # main 푸시: 최적화를 끄고 전부 돈다 — PR 에서 건너뛴 테스트를 합쳐진 상태로 한 번은 본다.
       - name: Run integration tests (Testcontainers)

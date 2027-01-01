@@ -96,6 +96,9 @@ class ScopeTest(unittest.TestCase):
     def test_request_filter(self):
         self.assert_full_with_module_change(MAIN + "ratelimit/RateLimitFilter.java")
 
+    def test_authentication(self):
+        self.assert_full_with_module_change(MAIN + "auth/internal/JwtConfig.java")
+
     def test_test_helper(self):
         self.assert_full_with_module_change(HELPER)
 
