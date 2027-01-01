@@ -29,6 +29,7 @@
   - 사본에 넣거나 뺀 이유를 [docs/source-schema.md](docs/source-schema.md)에 적어야 통과
 - CI는 이 영역의 변경을 문서처럼 보고 자바 통합 테스트를 돌리지 않음
   - 원본 스키마 사본(`compose/init/mysql/`)이 바뀔 때만 돌림
+- 데이터 실험은 따로 `data experiments` 워크플로가 1장 실험, 생성기, compose 설정의 경로가 바뀐 PR에서 돌림
 
 ## 장 구성
 
@@ -79,13 +80,32 @@ python3 -m venv .venv && .venv/bin/pip install -r loadgen/requirements.txt
 .venv/bin/python loadgen/loadgen.py --rate 30 --duration 60
 ```
 
+과거 7일치를 잠들지 않고 넣음(가상 시계, 주문 표와 상품 표가 빈 원본에서)
+
+```bash
+.venv/bin/python loadgen/loadgen.py --virtual-orders 200000 --start-date 2026-11-02 --days 7
+```
+
+1장 실험(원본이 빈 DB에서 실험 하나씩, 적재까지 스크립트가 함)
+
+```bash
+export COMPOSE_FILE=compose.yaml:compose.experiments.yaml    # 버퍼 풀 크기 고정
+scripts/reset.sh && (cd compose && docker compose up -d --wait)
+.venv/bin/python chapters/01-daily-revenue/e1-1-join-fanout/run.py
+.venv/bin/python -m unittest discover -s tests               # DB 없이 도는 단위 시험
+```
+
+- 실험 폴더: `e1-1-join-fanout`, `e1-2-day-boundary`, `e1-3-cancel-date`, `e1-4-analytic-load`
+- 같은 DB에서 이어 돌릴 때는 `run.py --reset`(원본 표를 비움)
+- GitHub Actions `data experiments` 워크플로가 실험마다 새 러너에서 돌림
+
 - 처음 상태로 되돌리기: `scripts/reset.sh` (볼륨까지 지움)
 - 실험 전: `scripts/doctor.sh`로 디스크와 다른 부하를 확인하고 그 출력을 결과에 함께 남김
 
 ## 폴더 구조
 
 ```
-compose/        compose.yaml, 원본 스키마, CDC 커넥터 설정, 카탈로그 초기화
+compose/        compose.yaml, 실험용 덮어쓰기(compose.experiments.yaml), 원본 스키마, CDC 커넥터 설정, 카탈로그 초기화
 loadgen/        원본에 주문·결제·취소·구매 확정을 쓰는 부하 생성기
 flink/          Flink 이미지(Kafka·Iceberg 커넥터), SQL 작업
 airflow/dags/   2장의 DAG
@@ -93,6 +113,7 @@ chapters/       장별 README. 실험 코드와 결과는 장 폴더 아래 실�
 docs/           측정 규칙, 원본 스키마 출처, 실험 기록 틀, 막힌 지점 기록
 notes/          공부 노트(git에서 제외, 저장소에는 올라가지 않음)
 scripts/        점검, 커넥터 등록, 초기화, 토픽 건수
+tests/          생성기와 판정 함수의 단위 시험
 ```
 
 ## 근거 등급

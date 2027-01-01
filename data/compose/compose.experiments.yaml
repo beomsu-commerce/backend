@@ -1,0 +1,13 @@
+# 실험 실행용 덮어쓰기. 버퍼 풀 크기를 고정한다.
+#   docker compose -f compose.yaml -f compose.experiments.yaml up -d --wait
+# command 는 덮어쓸 때 통째로 바뀌므로 compose.yaml 의 인자를 그대로 다시 적는다(data/tests 가 대조한다).
+services:
+  mysql:
+    command:
+      - --server-id=1
+      - --log-bin=mysql-bin
+      - --binlog-format=ROW
+      - --binlog-row-image=FULL
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+      - --innodb-buffer-pool-size=${BCD_BUFFER_POOL:-268435456}
