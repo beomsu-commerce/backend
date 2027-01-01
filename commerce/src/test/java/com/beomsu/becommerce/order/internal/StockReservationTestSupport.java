@@ -8,7 +8,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
 /** 재고 예약 통합 테스트(#374)가 같이 쓰는 도우미. 전략마다 스프링 설정이 달라 클래스를 나눈다. */
@@ -24,6 +26,9 @@ abstract class StockReservationTestSupport {
 
     @Autowired
     OrderRepository orderRepository;
+
+    @Autowired
+    CancelService cancelService;
 
     @Autowired
     FakePgClient fakePg;
@@ -66,6 +71,30 @@ abstract class StockReservationTestSupport {
 
     String order(long userId, long productId) {
         return checkoutService.createOrder(userId, List.of(new OrderLine(productId, 1))).orderNo();
+    }
+
+    /** 같은 상품을 줄마다 나눠 담은 주문(#613). */
+    String orderLines(long userId, long productId, int... quantities) {
+        List<OrderLine> lines = Arrays.stream(quantities).mapToObj(q -> new OrderLine(productId, q)).toList();
+        return checkoutService.createOrder(userId, lines).orderNo();
+    }
+
+    CheckoutResult pay(String orderNo, long userId, String paymentKey, long amount) {
+        return checkoutService.confirm(orderNo, paymentKey, Money.krw(amount), 0, 0, userId);
+    }
+
+    /** 줄을 하나씩 취소한다. 줄 하나를 취소할 때마다의 재고를 돌려준다. */
+    List<Integer> cancelEachLine(String orderNo, long userId, long productId) {
+        List<Long> itemIds = jdbc.queryForList("SELECT oi.id FROM order_items oi JOIN orders o ON o.id = oi.order_id "
+                + "WHERE o.order_no = ? ORDER BY oi.id", Long.class, orderNo);
+        return itemIds.stream().map(itemId -> {
+            cancelService.cancelLine(orderNo, itemId, "변심", userId, UUID.randomUUID().toString());
+            return stock(productId);
+        }).toList();
+    }
+
+    List<Integer> reservedQuantities(String orderNo) {
+        return jdbc.queryForList("SELECT quantity FROM stock_reservations WHERE order_no = ?", Integer.class, orderNo);
     }
 
     CheckoutResult pay(String orderNo, long userId, String paymentKey) {

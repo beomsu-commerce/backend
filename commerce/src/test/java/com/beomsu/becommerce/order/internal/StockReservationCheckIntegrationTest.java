@@ -85,4 +85,27 @@ class StockReservationCheckIntegrationTest extends StockReservationTestSupport {
         assertThat(awaitOrderStatus(o, "PAID")).isEqualTo("PAID");
         assertThat(stock(p)).isZero();
     }
+
+    @Test
+    @DisplayName("같은 상품 두 줄은 합친 수량으로 확인한다. 재고 5에 3개와 3개는 주문을 만들지 않는다(#613)")
+    void duplicateLinesAreCheckedTogether() {
+        long p = product(5);
+
+        assertThatThrownBy(() -> orderLines(user(), p, 3, 3))
+                .isInstanceOf(InventoryException.class)
+                .satisfies(e -> assertThat(((InventoryException) e).code()).isEqualTo("OUT_OF_STOCK"));
+        assertThat(stock(p)).isEqualTo(5);
+    }
+
+    @Test
+    @DisplayName("같은 상품 두 줄: 승인 뒤 합친 만큼 빠지고, 줄 취소마다 그 줄만큼 돌아온다(#613)")
+    void duplicateLinesDeductAndRestorePerLine() {
+        long p = product(6);
+        long u = user();
+        String o = orderLines(u, p, 2, 3);
+
+        assertThat(pay(o, u, "pk-" + UUID.randomUUID(), 50_000).orderStatus()).isEqualTo(OrderStatus.PAID);
+        assertThat(stock(p)).isEqualTo(1);
+        assertThat(cancelEachLine(o, u, p)).containsExactly(3, 6);
+    }
 }

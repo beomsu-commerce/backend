@@ -11,9 +11,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -39,7 +40,7 @@ public class StockReservationService {
 
     public enum Strategy { NONE, CHECK, AT_PAYMENT, AT_ORDER }
 
-    /** 잡을 한 줄. 주문 항목에서 만든다. */
+    /** 주문 한 줄의 상품과 수량. 주문 항목에서 만든다. 같은 상품의 줄은 안에서 합친다. */
     public record Line(long productId, int quantity) {
     }
 
@@ -66,15 +67,24 @@ public class StockReservationService {
     /** {@code CHECK}: 지금 재고가 모자라면 주문을 만들지 않는다. 잡지는 않으므로 결제 사이에 팔릴 수 있다. */
     @Transactional(readOnly = true)
     public void checkAvailable(List<Line> lines) {
-        Map<Long, Integer> quantities = stockRepository.findByProductIdIn(
-                        lines.stream().map(Line::productId).toList()).stream()
+        Map<Long, Long> wanted = quantityByProduct(lines);
+        Map<Long, Integer> quantities = stockRepository.findByProductIdIn(List.copyOf(wanted.keySet())).stream()
                 .collect(Collectors.toMap(Stock::getProductId, Stock::getQuantity));
-        for (Line line : lines) {
-            if (quantities.getOrDefault(line.productId(), 0) < line.quantity()) {
+        wanted.forEach((productId, quantity) -> {
+            if (quantities.getOrDefault(productId, 0) < quantity) {
                 meterRegistry.counter("stock.reservation.out_of_stock", "at", "check").increment();
-                throw InventoryException.outOfStock(line.productId());
+                throw InventoryException.outOfStock(productId);
             }
-        }
+        });
+    }
+
+    /**
+     * 상품별 합친 수량(#613). 주문은 같은 상품을 여러 줄로 가질 수 있지만 확인 · 잠금 · 예약 행은 상품 하나에 한 번이다.
+     * 줄 수량의 합은 {@code int} 를 넘을 수 있어 {@code long} 으로 더한다. 순서는 처음 나온 줄의 순서다.
+     */
+    private static Map<Long, Long> quantityByProduct(List<Line> lines) {
+        return lines.stream().collect(Collectors.toMap(Line::productId, line -> (long) line.quantity(),
+                Long::sum, LinkedHashMap::new));
     }
 
     /**
@@ -82,28 +92,31 @@ public class StockReservationService {
      * 하나라도 모자라면 {@code OUT_OF_STOCK} 을 던진다. 호출한 쪽의 트랜잭션에 합류하므로 앞에서 뺀 재고와
      * 주문 · 결제 쪽 변경이 함께 롤백된다.
      *
-     * <p>같은 주문을 다시 부르면(거절 뒤 다시 시도) 이미 잡힌 줄은 건너뛰고 되돌린 줄만 다시 잡는다.
+     * <p>같은 주문을 다시 부르면(거절 뒤 다시 시도) 이미 잡힌 상품은 건너뛰고 되돌린 상품만 다시 잡는다.
      */
     @Transactional
     public void reserve(String orderNo, List<Line> lines, String at) {
         Map<Long, StockReservation> existing = reservations.findByOrderNo(orderNo).stream()
                 .collect(Collectors.toMap(StockReservation::getProductId, Function.identity()));
         Instant now = clock.instant();
-        List<Line> ordered = lines.stream().sorted(Comparator.comparingLong(Line::productId)).toList();
-        for (Line line : ordered) {
-            StockReservation current = existing.get(line.productId());
+        for (Map.Entry<Long, Long> wanted : new TreeMap<>(quantityByProduct(lines)).entrySet()) {
+            long productId = wanted.getKey();
+            long total = wanted.getValue();
+            StockReservation current = existing.get(productId);
             if (current != null && current.getStatus() != StockReservation.Status.RELEASED) {
                 continue;   // 이미 잡혀 있거나 확정됐다
             }
-            if (stockRepository.deductConditionally(line.productId(), line.quantity()) == 0) {
+            // 재고 수량은 int 라 합이 그보다 크면 모자란 것이다
+            if (total > Integer.MAX_VALUE || stockRepository.deductConditionally(productId, (int) total) == 0) {
                 meterRegistry.counter("stock.reservation.out_of_stock", "at", at).increment();
-                throw InventoryException.outOfStock(line.productId());
+                throw InventoryException.outOfStock(productId);
             }
+            int quantity = (int) total;
             if (current == null) {
-                reservations.save(StockReservation.reserve(orderNo, line.productId(), line.quantity(), now));
+                reservations.save(StockReservation.reserve(orderNo, productId, quantity, now));
             } else if (reservations.reReserve(current.getId(), now) == 0) {
                 // 다른 요청이 먼저 다시 잡았다. 방금 뺀 재고를 되돌린다
-                stockRepository.restore(line.productId(), line.quantity());
+                stockRepository.restore(productId, quantity);
             }
         }
         meterRegistry.counter("stock.reservation.reserved", "at", at).increment();
