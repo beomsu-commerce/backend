@@ -289,6 +289,7 @@ public class CatalogQueryService {
     /**
      * 색상 코드 → 이름. 20종이라 읽어 두고, 모르는 코드가 나올 때만 다시 읽는다(#612).
      * 다시 읽어도 이름이 없는 코드는 코드를 이름으로 담아 둔다. 그래야 요청마다 다시 읽지 않는다.
+     * 그 코드에 나중에 이름이 생기면, 다른 모르는 코드가 나오거나 다시 띄울 때 바뀐다.
      */
     private Map<String, String> colourNames(Set<String> codes) {
         Map<String, String> cached = colourNames;
@@ -297,9 +298,10 @@ public class CatalogQueryService {
         }
         // 앞서 담아 둔 것을 버리지 않는다. 버리면 이름 없는 코드 둘이 번갈아 나올 때마다 다시 읽는다
         Map<String, String> names = cached == null ? new HashMap<>() : new HashMap<>(cached);
-        productRepository.colourFacet(null, null, null, null, null, null).stream()
+        // 개수 내림차순이라, 한 코드에 이름이 둘이면 먼저 나온 쪽이 상품이 많은 이름이다
+        names.putAll(productRepository.colourFacet(null, null, null, null, null, null).stream()
                 .filter(f -> f.getName() != null)
-                .forEach(f -> names.put(f.getCode(), f.getName()));
+                .collect(Collectors.toMap(FacetCount::getCode, FacetCount::getName, (common, rarer) -> common)));
         codes.forEach(code -> names.putIfAbsent(code, code));
         colourNames = Map.copyOf(names);
         return names;

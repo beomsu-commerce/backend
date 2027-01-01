@@ -9,12 +9,21 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -26,6 +35,7 @@ class CatalogInStockListIntegrationTest {
 
     /** 시드와 겹치지 않는 종류 이름으로 이 테스트의 상품만 좁힌다. */
     private static final String TYPE = "InStockProbe";
+    private static final String MATRIX_TYPE = "InStockMatrix";
     private static final long SOLD_OUT = 9_612_001L;
     private static final long STOCKED = 9_612_002L;
     private static final long NO_STOCK_ROW = 9_612_003L;
@@ -40,6 +50,9 @@ class CatalogInStockListIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    ProductRepository products;
 
     @BeforeEach
     void seed() {
@@ -60,7 +73,9 @@ class CatalogInStockListIntegrationTest {
     void list() {
         for (String sort : new String[]{"newest", "price_asc", "price_desc", "name"}) {
             JsonNode page = get("/api/v1/products?productType=" + TYPE + "&inStock=true&sort=" + sort);
-            assertThat(ids(page)).as(sort).containsExactlyInAnyOrder(STOCKED, NO_STOCK_ROW);
+            List<Long> expected = ids(get("/api/v1/products?productType=" + TYPE + "&sort=" + sort));
+            expected.remove(SOLD_OUT);
+            assertThat(ids(page)).as(sort).hasSize(2).containsExactlyElementsOf(expected);
             assertThat(page.get("totalElements").asLong()).isEqualTo(2);
         }
         JsonNode second = get("/api/v1/products?productType=" + TYPE + "&inStock=true&sort=price_asc&page=1&size=1");
@@ -81,6 +96,77 @@ class CatalogInStockListIntegrationTest {
         assertThat(count(inStock, "colours", "white")).isEqualTo(1);
         assertThat(count(get("/api/v1/products/facets?colour=black&inStock=true"), "productTypes", TYPE))
                 .isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("필터 조합마다 품절 제외 질의 셋이, 품절을 거르지 않는 목록에서 재고 0 이하를 뺀 것과 같다")
+    void sameFiltersAsTheUnfilteredQuery() {
+        seedEveryCombination();
+        Set<Long> soldOut = new HashSet<>(jdbc.queryForList(
+                "SELECT product_id FROM stock WHERE quantity <= 0", Long.class));
+        Pageable all = PageRequest.of(0, 10_000);
+
+        for (int bits = 0; bits < 128; bits++) {
+            String category = on(bits, 1) ? "probe-a" : null;
+            String subcategory = on(bits, 2) ? "probe-b" : null;
+            String colour = on(bits, 4) ? "probe-c" : null;
+            String type = on(bits, 8) ? MATRIX_TYPE : null;
+            Long min = on(bits, 16) ? 300L : null;
+            Long max = on(bits, 32) ? 300L : null;
+            Boolean featured = on(bits, 64) ? true : null;
+            String filters = Arrays.asList(category, subcategory, colour, type, min, max, featured).toString();
+
+            List<Product> expected = available(products.search(
+                    category, subcategory, colour, type, min, max, featured, all), soldOut);
+            Page<Product> actual = products.searchInStock(
+                    category, subcategory, colour, type, min, max, featured, all);
+            assertThat(actual.getContent()).as(filters).extracting(Product::getProductId)
+                    .containsExactlyInAnyOrderElementsOf(expected.stream().map(Product::getProductId).toList());
+            assertThat(actual.getTotalElements()).as(filters).isEqualTo(expected.size());
+
+            assertThat(counts(products.colourFacetInStock(category, subcategory, type, min, max, featured)))
+                    .as(filters).isEqualTo(countBy(available(products.search(
+                            category, subcategory, null, type, min, max, featured, all), soldOut), Product::getColourCode));
+            assertThat(counts(products.typeFacetInStock(category, subcategory, colour, min, max, featured)))
+                    .as(filters).isEqualTo(countBy(available(products.search(
+                            category, subcategory, colour, null, min, max, featured, all), soldOut), Product::getProductType));
+        }
+    }
+
+    /** 값 다섯 가지의 맞음 · 안 맞음과 재고 네 가지(행 없음, 5, 0, -3)를 모두 섞은 상품 128개. */
+    private void seedEveryCombination() {
+        for (int i = 0; i < 128; i++) {
+            long id = 9_613_000L + i;
+            String colour = on(i, 4) ? "probe-c" : "probe-other";
+            jdbc.update("INSERT IGNORE INTO products (product_id, name, price, product_type, colour_code, colour_name, "
+                            + "category_code, subcategory_code, featured) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    id, "matrix " + i, 200 + 100 * (i % 3), MATRIX_TYPE, colour, colour,
+                    on(i, 1) ? "probe-a" : "probe-other", on(i, 2) ? "probe-b" : "probe-other", on(i, 8));
+            int stock = i >> 5;
+            if (stock > 0) {
+                jdbc.update("INSERT IGNORE INTO stock (product_id, quantity, version) VALUES (?, ?, 0)",
+                        id, new int[]{5, 0, -3}[stock - 1]);
+            }
+        }
+    }
+
+    private static boolean on(int bits, int bit) {
+        return (bits & bit) != 0;
+    }
+
+    private static List<Product> available(Page<Product> page, Set<Long> soldOut) {
+        return page.stream().filter(product -> !soldOut.contains(product.getProductId())).toList();
+    }
+
+    private static Map<String, Long> countBy(List<Product> products, Function<Product, String> axis) {
+        return products.stream().filter(product -> axis.apply(product) != null)
+                .collect(Collectors.groupingBy(axis, Collectors.counting()));
+    }
+
+    /** 이름이 둘인 코드는 줄이 나뉘므로 코드로 합친다. */
+    private static Map<String, Long> counts(List<FacetCount> facet) {
+        return facet.stream().collect(Collectors.groupingBy(FacetCount::getCode,
+                Collectors.summingLong(FacetCount::getCount)));
     }
 
     private JsonNode get(String url) {

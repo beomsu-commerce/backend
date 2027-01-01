@@ -173,6 +173,20 @@ class CatalogListingGapsTest {
     }
 
     @Test
+    @DisplayName("끝 위치가 int 에 들어가는 마지막 쪽은 그대로 묻고, 그다음 쪽은 첫 쪽을 묻는다")
+    void pageLimitBoundary() {
+        int last = Integer.MAX_VALUE / 20 - 1;
+        CatalogQueryService service = service(mock(ProductSearch.class));
+
+        service.products(null, null, null, null, null, null, null, null, null, last, 20);
+        service.products(null, null, null, null, null, null, null, null, null, last + 1, 20);
+
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(products, times(2)).search(any(), any(), any(), any(), any(), any(), any(), pageable.capture());
+        assertThat(pageable.getAllValues()).extracting(Pageable::getPageNumber).containsExactly(last, 0);
+    }
+
+    @Test
     @DisplayName("한도를 넘는 검색 쪽: 관련도순과 정렬 모두 빈 목록과 총수를 답하고 대체 검색 지표가 오르지 않는다")
     void hugeSearchPageIsEmptyWithoutFallback() throws Exception {
         List<LuceneProductSearch.Doc> docs = LongStream.rangeClosed(1, 30)
@@ -232,6 +246,18 @@ class CatalogListingGapsTest {
         FacetView view = service.facets("dress", null, null, null, null, null, null);
 
         assertThat(view.colours()).extracting(FacetCount::getName).containsExactlyInAnyOrder("블랙", "코랄");
+    }
+
+    @Test
+    @DisplayName("한 색상 코드에 이름이 둘이면 상품이 많은 이름을 쓴다")
+    void commonColourNameWins() {
+        ProductSearch engine = facetEngine(Map.of("black", 2L));
+        when(products.colourFacet(any(), any(), any(), any(), any(), any()))
+                .thenReturn(List.of(colour("black", "블랙"), colour("black", "Black")));   // 개수 내림차순
+
+        FacetView view = service(engine).facets("dress", null, null, null, null, null, null);
+
+        assertThat(view.colours()).extracting(FacetCount::getName).containsExactly("블랙");
     }
 
     @Test
