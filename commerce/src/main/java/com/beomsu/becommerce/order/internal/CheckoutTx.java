@@ -1,8 +1,8 @@
 package com.beomsu.becommerce.order.internal;
 
 import com.beomsu.becommerce.order.compensation.CompensationService;
-import com.beomsu.becommerce.order.catalog.StockDeductionService;
-import com.beomsu.becommerce.order.catalog.StockReservationService;
+import com.beomsu.becommerce.inventory.StockDeductionService;
+import com.beomsu.becommerce.inventory.StockReservationService;
 import com.beomsu.becommerce.payment.ApprovalOutcome;
 import com.beomsu.becommerce.payment.ConfirmResult;
 import com.beomsu.becommerce.payment.PaymentService;

@@ -1,4 +1,4 @@
-package com.beomsu.becommerce.order.catalog;
+package com.beomsu.becommerce.inventory.internal;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.DisplayName;

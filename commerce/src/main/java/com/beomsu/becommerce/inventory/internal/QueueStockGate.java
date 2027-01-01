@@ -1,4 +1,4 @@
-package com.beomsu.becommerce.order.catalog;
+package com.beomsu.becommerce.inventory.internal;
 
 import com.beomsu.becommerce.queue.QueueSoldOutGate;
 import io.micrometer.core.instrument.MeterRegistry;

@@ -1,9 +1,8 @@
 package com.beomsu.becommerce.order.catalog.search;
 
+import com.beomsu.becommerce.inventory.StockLevels;
 import com.beomsu.becommerce.order.catalog.Product;
 import com.beomsu.becommerce.order.catalog.ProductRepository;
-import com.beomsu.becommerce.order.catalog.Stock;
-import com.beomsu.becommerce.order.catalog.StockRepository;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -23,9 +22,9 @@ public class CandidateFiltering {
     public static final int CANDIDATES = 500;
 
     private final ProductRepository products;
-    private final StockRepository stock;
+    private final StockLevels stock;
 
-    public CandidateFiltering(ProductRepository products, StockRepository stock) {
+    public CandidateFiltering(ProductRepository products, StockLevels stock) {
         this.products = products;
         this.stock = stock;
     }
@@ -65,8 +64,7 @@ public class CandidateFiltering {
         }
         Map<Long, Product> byId = products.findAllById(ids).stream()
                 .collect(Collectors.toMap(Product::getProductId, Function.identity()));
-        Map<Long, Integer> qty = stock.findByProductIdIn(ids).stream()
-                .collect(Collectors.toMap(Stock::getProductId, Stock::getQuantity, (a, b) -> a));
+        Map<Long, Integer> qty = stock.quantitiesOf(ids);
         List<Row> rows = new ArrayList<>();
         for (Long id : ids) {
             Product p = byId.get(id);

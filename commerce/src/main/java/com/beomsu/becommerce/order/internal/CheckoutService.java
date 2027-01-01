@@ -1,6 +1,6 @@
 package com.beomsu.becommerce.order.internal;
 
-import com.beomsu.becommerce.order.catalog.StockReservationService;
+import com.beomsu.becommerce.inventory.StockReservationService;
 
 import com.beomsu.becommerce.order.recovery.CheckoutRecoveryService;
 import com.beomsu.becommerce.order.catalog.ProductRepository;

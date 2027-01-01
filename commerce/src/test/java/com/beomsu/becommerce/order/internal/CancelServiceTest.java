@@ -8,7 +8,8 @@ import com.beomsu.becommerce.order.internal.Order;
 import com.beomsu.becommerce.order.internal.CancelTx;
 import com.beomsu.becommerce.order.internal.CancelService;
 import com.beomsu.becommerce.order.internal.CancelResult;
-import com.beomsu.becommerce.order.catalog.StockDeductionService;
+import com.beomsu.becommerce.inventory.InventoryException;
+import com.beomsu.becommerce.inventory.StockDeductionService;
 import com.beomsu.becommerce.payment.PaymentService;
 import com.beomsu.becommerce.point.PointService;
 import com.beomsu.becommerce.shared.Money;
@@ -250,6 +251,19 @@ class CancelServiceTest {
         assertThat(result.refundedCard()).isEqualTo(2_000);
         verify(paymentService, times(1)).cancelByOrderNo(eq(order.getOrderNo()), eq(Money.krw(2_000)), eq("취소"), any());
         verify(pointService, org.mockito.Mockito.never()).refund(1L, 6_000, order.getOrderNo());
+    }
+
+    @Test
+    @DisplayName("카드 환불 뒤 재고 예외로 정산이 남으면 확인이 필요하다는 202 문구로 답한다")
+    void inventoryFailureAfterCardRefundNeedsOperator() {
+        Order order = paidOrderOf(100L, 2);
+        when(paymentService.cardBalance(order.getOrderNo())).thenReturn(20_000L);
+        doThrow(new InventoryException("INVALID_REQUEST", "복원 수량은 1 이상이어야 합니다: 2"))
+                .when(stockDeductionService).restore(100L, 2);
+
+        assertThatThrownBy(() -> service.cancel(order.getOrderNo(), 20_000, "취소", 1L, UUID.randomUUID().toString()))
+                .isInstanceOf(CancelPendingException.class)
+                .hasMessage("카드는 환불됐습니다. 나머지를 확인하고 있습니다. 새로 취소하지 말고 잠시 뒤 주문을 확인해 주세요.");
     }
 
     @Test

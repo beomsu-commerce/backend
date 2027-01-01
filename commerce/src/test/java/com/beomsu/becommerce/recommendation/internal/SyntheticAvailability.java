@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * <b>테스트용</b> 인메모리 가용성 — 단위 테스트가 DB 없이 제약 정책을 고정한다.
  *
  * <p><b>왜 앱에서 빠졌나(E4 후속)</b>: 앱의 제약 원천은 이제 실제 재고다
- * ({@link StockBackedAvailability} → {@code order.StockAvailabilityFacts}). 이 클래스는 예전에
+ * ({@link StockBackedAvailability} → {@code inventory.StockAvailabilityFacts}). 이 클래스는 예전에
  * 그 자리를 차지했지만, 메모리 집합이라 확인이 공짜여서 <b>비용 축을 잴 수 없었다</b>
  * (E4 리포트 「틀렸던 것」 ②). 앱에서는 쓰지 않고, "정책이 몇 번 확인하는가"처럼 <b>비용이 아니라
  * 횟수</b>를 보는 단위 테스트에만 남는다.

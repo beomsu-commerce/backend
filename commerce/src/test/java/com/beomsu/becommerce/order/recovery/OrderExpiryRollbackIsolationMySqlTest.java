@@ -1,9 +1,11 @@
-package com.beomsu.becommerce.order.catalog;
+package com.beomsu.becommerce.order.recovery;
 
+import com.beomsu.becommerce.inventory.StockReservationService;
+import com.beomsu.becommerce.inventory.internal.StockRepository;
+import com.beomsu.becommerce.inventory.internal.StockReservationRepository;
 import com.beomsu.becommerce.order.internal.Order;
 import com.beomsu.becommerce.order.internal.OrderItem;
 import com.beomsu.becommerce.order.internal.OrderRepository;
-import com.beomsu.becommerce.order.recovery.OrderExpiryService;
 import com.beomsu.becommerce.testsupport.SharedContainers;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.DisplayName;
@@ -32,8 +34,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * rollback-only 로 오염돼 배치 전체가 롤백된다. 여기서는 릴리스에서 실패하는 주문 하나를 만들어 그
  * 사실을 재현한다 — 실패 건은 PENDING_PAYMENT 로 남고, 정상 건은 EXPIRED 로 커밋돼야 한다.
  *
- * <p>{@code StockReservationRepository} 가 package-private 이라 이 패키지(order.catalog)에 둔다 —
- * 실패를 주입하려면 실제 {@link StockReservationService} 를 상속해 그 생성자를 써야 한다.
+ * <p>주문 만료를 보는 시험이라 {@code order.recovery}에 둔다. 실패를 주입하려면 실제
+ * {@link StockReservationService} 를 상속해 그 생성자를 써야 한다.
  */
 @Tag("integration")
 @SpringBootTest

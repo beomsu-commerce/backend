@@ -286,7 +286,8 @@ class PaymentSagaSimulationTest {
             sim.log("client " + key + " -> order=" + result.orderStatus() + " payment=" + result.paymentStatus());
         } catch (RuntimeException e) {
             String type = e.getClass().getSimpleName();
-            if (type.endsWith("OrderException") || type.endsWith("PaymentException") || type.endsWith("PointException")) {
+            if (type.endsWith("OrderException") || type.endsWith("PaymentException") || type.endsWith("PointException")
+                    || type.endsWith("InventoryException")) {
                 throw new SimScheduler.ExpectedOutcome(type + " " + codeOf(e));
             }
             throw e;

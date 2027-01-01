@@ -28,10 +28,6 @@ public class OrderException extends DomainException {
         return new OrderException("ORDER_FORBIDDEN", "이 주문에 대한 권한이 없습니다: " + orderNo);
     }
 
-    public static OrderException outOfStock(long productId) {
-        return new OrderException("OUT_OF_STOCK", "재고가 부족합니다: 상품 " + productId);
-    }
-
     /**
      * 이미 결제가 끝난 주문에 다시 결제하려 할 때.
      *

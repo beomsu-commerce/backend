@@ -62,7 +62,7 @@ public class HomeComposer {
     /**
      * 재고 확인 방식(X3, #317) — 모델이 만든 행을 <b>언제</b> 재고로 거르는가.
      *
-     * <p>모델은 재고를 모른다(교체 가능한 의존성이고, 재고는 order 의 소유다 — ADR-039 · ADR-050).
+     * <p>모델은 재고를 모른다(교체 가능한 의존성이고, 재고는 inventory 의 소유다. ADR-039 · ADR-050 · ADR-100).
      * 그래서 재고는 호출자가 거른다. <b>거르는 시점이 방식</b>이고, 각 방식은 응답 시점 정확도를 사는
      * 대신 조회 횟수와 지연을 낸다. 그 대가는 요청마다 {@code stats}(stockLookups · stockLookupMs ·
      * stockRemoved)와 방식별 메트릭({@code home.stock.*})으로 남는다.

@@ -8,10 +8,11 @@ import static org.mockito.Mockito.when;
 
 import com.beomsu.becommerce.order.catalog.Product;
 import com.beomsu.becommerce.order.catalog.ProductRepository;
-import com.beomsu.becommerce.order.catalog.StockRepository;
+import com.beomsu.becommerce.inventory.StockLevels;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -44,8 +45,8 @@ class CandidateFilteringTest {
             }
             return out;
         });
-        StockRepository stock = mock(StockRepository.class);
-        when(stock.findByProductIdIn(anyCollection())).thenReturn(List.of());
+        StockLevels stock = mock(StockLevels.class);
+        when(stock.quantitiesOf(anyCollection())).thenReturn(Map.of());
 
         SearchFilters kids = new SearchFilters("kids", null, null, null, null, null, false);
         ProductSearch.SearchPage page = new CandidateFiltering(products, stock).filter(text, "dress", kids, 0, 20);

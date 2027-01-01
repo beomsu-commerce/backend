@@ -1,7 +1,7 @@
 package com.beomsu.becommerce.order.internal;
 
 import com.beomsu.becommerce.order.OrderCouponSubsidyChangedEvent;
-import com.beomsu.becommerce.order.catalog.StockDeductionService;
+import com.beomsu.becommerce.inventory.StockDeductionService;
 import com.beomsu.becommerce.payment.PaymentService;
 import com.beomsu.becommerce.point.PointService;
 import com.beomsu.becommerce.shared.Money;

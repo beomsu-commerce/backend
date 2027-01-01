@@ -1,0 +1,38 @@
+package com.beomsu.becommerce.inventory;
+
+import com.beomsu.becommerce.inventory.internal.Stock;
+import com.beomsu.becommerce.inventory.internal.StockRepository;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/** 행이 없을 때의 뜻은 읽는 쪽이 정한다. 여기서 0 으로 채우면 상품 화면이 품절로 바뀐다(ADR-100). */
+class StockLevelsTest {
+
+    private final StockRepository stockRepository = mock(StockRepository.class);
+    private final StockLevels levels = new StockLevels(stockRepository);
+
+    @Test
+    @DisplayName("여러 상품: 재고 행이 없는 id 는 답에서 빠지고, 수량 0 은 0 으로 남는다")
+    void quantitiesOfOmitsMissingRows() {
+        when(stockRepository.findByProductIdIn(List.of(1L, 2L, 3L)))
+                .thenReturn(List.of(Stock.of(1L, 5), Stock.of(2L, 0)));
+
+        assertThat(levels.quantitiesOf(List.of(1L, 2L, 3L))).isEqualTo(Map.of(1L, 5, 2L, 0));
+    }
+
+    @Test
+    @DisplayName("한 상품: 재고 행이 없으면 빈 값이다")
+    void quantityOfMissingRowIsEmpty() {
+        when(stockRepository.findById(3L)).thenReturn(Optional.empty());
+
+        assertThat(levels.quantityOf(3L)).isEmpty();
+    }
+}

@@ -1,6 +1,7 @@
-package com.beomsu.becommerce.order.catalog;
+package com.beomsu.becommerce.inventory;
 
-import com.beomsu.becommerce.order.internal.OrderException;
+import com.beomsu.becommerce.inventory.internal.Stock;
+import com.beomsu.becommerce.inventory.internal.StockRepository;
 import jakarta.persistence.OptimisticLockException;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
@@ -40,7 +41,7 @@ public class StockDeductionService {
     public void deductConditional(long productId, int qty) {
         int updated = stockRepository.deductConditionally(productId, qty);
         if (updated == 0) {
-            throw OrderException.outOfStock(productId);
+            throw InventoryException.outOfStock(productId);
         }
     }
 
@@ -48,7 +49,7 @@ public class StockDeductionService {
      * 예외 없는 조건부 차감 — 성공 true, 재고부족 false.
      *
      * <p>승인 후 보상 경로(재고 부족 시 자동 망취소)에서 트랜잭션 오염을 피하려고 예외 대신 boolean을 쓴다.
-     * {@link OrderException} 같은 RuntimeException을 던지면 잡아도 트랜잭션이 rollback-only로 오염돼
+     * {@link InventoryException} 같은 RuntimeException을 던지면 잡아도 트랜잭션이 rollback-only로 오염돼
      * 승인·보상태스크 적재까지 함께 롤백되기 때문이다.
      */
     @Transactional
@@ -60,7 +61,7 @@ public class StockDeductionService {
     @Transactional
     public void restore(long productId, int qty) {
         if (qty <= 0) {
-            throw new OrderException("INVALID_REQUEST", "복원 수량은 1 이상이어야 합니다: " + qty);
+            throw new InventoryException("INVALID_REQUEST", "복원 수량은 1 이상이어야 합니다: " + qty);
         }
         stockRepository.restore(productId, qty);
     }
@@ -69,7 +70,7 @@ public class StockDeductionService {
     @Transactional
     public void restoreExisting(long productId, int qty) {
         if (stockRepository.restore(productId, qty) == 0) {
-            throw new OrderException("STOCK_CHECK_RESTORE_FAILED", "재고 행이 없어 올리지 못했습니다: 상품 " + productId);
+            throw new InventoryException("STOCK_CHECK_RESTORE_FAILED", "재고 행이 없어 올리지 못했습니다: 상품 " + productId);
         }
     }
 
@@ -77,7 +78,7 @@ public class StockDeductionService {
     @Transactional
     public void deductPessimistic(long productId, int qty) {
         Stock stock = stockRepository.findByIdForUpdate(productId)
-                .orElseThrow(() -> OrderException.outOfStock(productId));
+                .orElseThrow(() -> InventoryException.outOfStock(productId));
         stock.deduct(qty);
     }
 
@@ -93,7 +94,7 @@ public class StockDeductionService {
         while (true) {
             try {
                 Stock stock = stockRepository.findById(productId)
-                        .orElseThrow(() -> OrderException.outOfStock(productId));
+                        .orElseThrow(() -> InventoryException.outOfStock(productId));
                 stock.deduct(qty);
                 stockRepository.saveAndFlush(stock); // 버전 충돌을 이 시점에 감지
                 return;
@@ -102,7 +103,7 @@ public class StockDeductionService {
                 meterRegistry.counter("stock.deduct.retry", "strategy", "optimistic").increment();
                 if (++attempts >= MAX_RETRY) {
                     meterRegistry.counter("stock.deduct.exhausted", "strategy", "optimistic").increment();
-                    throw new OrderException("STOCK_CONCURRENCY", "재고 차감 경합이 계속됩니다: " + productId);
+                    throw new InventoryException("STOCK_CONCURRENCY", "재고 차감 경합이 계속됩니다: " + productId);
                 }
             }
         }

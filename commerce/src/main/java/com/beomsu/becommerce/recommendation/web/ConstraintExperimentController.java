@@ -1,6 +1,6 @@
 package com.beomsu.becommerce.recommendation.web;
 
-import com.beomsu.becommerce.order.ExperimentStockChurn;
+import com.beomsu.becommerce.inventory.ExperimentStockChurn;
 import com.beomsu.becommerce.recommendation.internal.ItemPoolSource;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,7 +21,7 @@ import java.util.Map;
  * 다른 사용자가 동시에 사는 상황을 흉내 내는 것이다.
  *
  * <p><b>무엇이 바뀌었나(E4 후속)</b>: 이전에는 메모리 합성 집합을 고쳤다. 이제 <b>실제 stock 행</b>을
- * 고친다({@link ExperimentStockChurn} — 재고의 소유자 order 가 바꾼다). 그래서 제약 <b>확인이 DB
+ * 고친다({@link ExperimentStockChurn}, 재고의 소유자 inventory 가 바꾼다). 그래서 제약 <b>확인이 DB
  * 왕복</b>이 되고, 확인 시점의 교환비가 처음으로 숫자로 나온다.
  *
  * <p><b>왜 소진·해제를 따로 열지 않는가</b>: 그 둘을 따로 부르면 같은 항목이 왕복해 품절 집합

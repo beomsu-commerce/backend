@@ -1,7 +1,7 @@
 package com.beomsu.becommerce.order.catalog.search;
 
 import com.beomsu.becommerce.order.catalog.ProductRepository;
-import com.beomsu.becommerce.order.catalog.StockRepository;
+import com.beomsu.becommerce.inventory.StockLevels;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import org.slf4j.Logger;
@@ -36,7 +36,7 @@ public class ProductSearchConfiguration {
                                 @Value("${app.catalog.search.timeout:300ms}") Duration timeout,
                                 @Value("${app.catalog.search.filters-in-engine:true}") boolean filtersInEngine,
                                 ProductRepository products,
-                                StockRepository stock,
+                                StockLevels stock,
                                 NamedParameterJdbcTemplate jdbc,
                                 ObjectProvider<RefreshingLuceneSearch> lucene,
                                 MeterRegistry registry) {

@@ -1,5 +1,6 @@
 package com.beomsu.becommerce.order.catalog;
 
+import com.beomsu.becommerce.inventory.StockLevels;
 import com.beomsu.becommerce.order.internal.OrderException;
 import com.beomsu.becommerce.order.catalog.search.CandidateFiltering;
 import com.beomsu.becommerce.order.catalog.search.LikeProductSearch;
@@ -48,7 +49,7 @@ public class CatalogQueryService {
 
     private final ProductRepository productRepository;
     private final CategoryRepository categoryRepository;
-    private final StockRepository stockRepository;
+    private final StockLevels stockLevels;
     private final ProductReviewRepository reviewRepository;
     private final FacetCache facetCache;
     private final ProductSearch productSearch;
@@ -62,17 +63,17 @@ public class CatalogQueryService {
 
     public CatalogQueryService(ProductRepository productRepository,
                                CategoryRepository categoryRepository,
-                               StockRepository stockRepository,
+                               StockLevels stockLevels,
                                ProductReviewRepository reviewRepository,
                                FacetCache facetCache,
                                ProductSearch productSearch) {
-        this(productRepository, categoryRepository, stockRepository, reviewRepository, facetCache, productSearch, null);
+        this(productRepository, categoryRepository, stockLevels, reviewRepository, facetCache, productSearch, null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
     public CatalogQueryService(ProductRepository productRepository,
                                CategoryRepository categoryRepository,
-                               StockRepository stockRepository,
+                               StockLevels stockLevels,
                                ProductReviewRepository reviewRepository,
                                FacetCache facetCache,
                                ProductSearch productSearch,
@@ -80,11 +81,11 @@ public class CatalogQueryService {
         this.rewriting = rewriting;
         this.productRepository = productRepository;
         this.categoryRepository = categoryRepository;
-        this.stockRepository = stockRepository;
+        this.stockLevels = stockLevels;
         this.reviewRepository = reviewRepository;
         this.facetCache = facetCache;
         this.productSearch = productSearch;
-        this.candidateFiltering = new CandidateFiltering(productRepository, stockRepository);
+        this.candidateFiltering = new CandidateFiltering(productRepository, stockLevels);
     }
 
     /**
@@ -391,12 +392,11 @@ public class CatalogQueryService {
         if (ids.isEmpty()) {
             return Map.of();
         }
-        return stockRepository.findByProductIdIn(ids).stream()
-                .collect(Collectors.toMap(Stock::getProductId, Stock::getQuantity, (a, b) -> a));
+        return stockLevels.quantitiesOf(ids);
     }
 
     private boolean inStock(long productId) {
-        return stockRepository.findById(productId).map(s -> s.getQuantity() > 0).orElse(true);
+        return stockLevels.quantityOf(productId).map(quantity -> quantity > 0).orElse(true);
     }
 
     /**
@@ -409,8 +409,7 @@ public class CatalogQueryService {
         if (productIds.isEmpty()) {
             return Set.of();
         }
-        Map<Long, Integer> quantities = stockRepository.findByProductIdIn(productIds).stream()
-                .collect(Collectors.toMap(Stock::getProductId, Stock::getQuantity, (a, b) -> a));
+        Map<Long, Integer> quantities = stockLevels.quantitiesOf(productIds);
         return productIds.stream()
                 .filter(id -> quantities.getOrDefault(id, 1) > 0)
                 .collect(Collectors.toSet());
@@ -426,7 +425,7 @@ public class CatalogQueryService {
         if (limit <= 0) {
             return Set.of();
         }
-        return Set.copyOf(stockRepository.findSoldOutIds(PageRequest.of(0, limit)));
+        return Set.copyOf(stockLevels.soldOutIds(limit));
     }
 
     private static int clampSize(int size) {

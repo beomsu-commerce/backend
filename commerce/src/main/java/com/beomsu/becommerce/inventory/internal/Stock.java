@@ -1,6 +1,6 @@
-package com.beomsu.becommerce.order.catalog;
+package com.beomsu.becommerce.inventory.internal;
 
-import com.beomsu.becommerce.order.internal.OrderException;
+import com.beomsu.becommerce.inventory.InventoryException;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
@@ -48,10 +48,10 @@ public class Stock {
     public void deduct(int qty) {
         if (qty <= 0) {
             // 음수 차감은 재고를 오히려 늘린다 — 도메인에서 원천 차단한다.
-            throw new OrderException("INVALID_REQUEST", "차감 수량은 1 이상이어야 합니다: " + qty);
+            throw new InventoryException("INVALID_REQUEST", "차감 수량은 1 이상이어야 합니다: " + qty);
         }
         if (quantity < qty) {
-            throw OrderException.outOfStock(productId);
+            throw InventoryException.outOfStock(productId);
         }
         this.quantity -= qty;
     }

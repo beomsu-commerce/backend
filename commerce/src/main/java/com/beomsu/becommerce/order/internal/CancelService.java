@@ -1,5 +1,6 @@
 package com.beomsu.becommerce.order.internal;
 
+import com.beomsu.becommerce.inventory.InventoryException;
 import com.beomsu.becommerce.order.idempotency.IdempotencyException;
 import com.beomsu.becommerce.payment.CancelNotRecordedException;
 import com.beomsu.becommerce.payment.CustomerCancelHook;
@@ -311,7 +312,7 @@ public class CancelService {
         log.warn("카드 환불 뒤 정산이 남음 orderNo={} kind={}", orderNo, kind(e), e);
         meterRegistry.counter("cancel.settlement.pending").increment();
         // 도메인 규칙이 거절한 정산은 다시 해도 같다
-        return new CancelPendingException(e instanceof OrderException);
+        return new CancelPendingException(e instanceof OrderException || e instanceof InventoryException);
     }
 
     private CancelResult finish(String orderNo, long cancelId) {

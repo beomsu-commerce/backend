@@ -14,7 +14,7 @@ import java.util.List;
  * <p>그래서 세 곳(모델 스텁·폴백·제약 확인)이 같은 상수를 본다. 여기 모아 둔 이유가 그것이다.
  *
  * <p><b>이 id 들에는 실제 stock 행이 있어야 한다</b>(E4 후속). 제약 확인이
- * {@code order.StockAvailabilityFacts} 를 통해 실제 재고를 읽고, 재고 행이 없으면 fail-closed 로
+ * {@code inventory.StockAvailabilityFacts} 를 통해 실제 재고를 읽고, 재고 행이 없으면 fail-closed 로
  * 전부 걸러지기 때문이다. 그 행은 {@code V60__recommendation_experiment_stock.sql} 이 심고,
  * {@code ExperimentStockSeedIntegrationTest} 가 <b>이 상수와의 일치</b>를 고정한다 — SQL 과 Java 가
  * 갈라지면 추천이 조용히 비거나 위반율이 의미를 잃는다.
