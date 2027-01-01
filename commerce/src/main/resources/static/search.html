@@ -21,6 +21,7 @@
       <div class="count" id="count"></div>
       <label class="muted" style="font-size:13px">정렬
         <select class="input" id="sort" style="width:auto;display:inline-block;margin-left:8px">
+          <option value="">관련도순</option>
           <option value="newest">신상품순</option>
           <option value="price_asc">낮은 가격순</option>
           <option value="price_desc">높은 가격순</option>
@@ -40,12 +41,16 @@
 <script>
   var SIZE = 12;
   var q = Store.qs('q') || '';
-  var sort = Store.qs('sort') || 'newest';
+  // 고르지 않았거나 모르는 값이면 sort 를 보내지 않는다. 서버가 관련도순으로 답한다
+  var SORTS = ['newest', 'price_asc', 'price_desc', 'name'];
+  var sort = SORTS.indexOf(Store.qs('sort')) < 0 ? '' : Store.qs('sort');
   var page = Math.max(0, Number(Store.qs('page') || 0));
 
   Store.renderHeader();
   Store.renderFooter();
   document.getElementById('sort').value = sort;
+  // 뒤로 가기로 돌아온 화면에는 떠날 때 고른 값이 남는다. 지금 결과의 정렬로 되돌린다
+  window.addEventListener('pageshow', function () { document.getElementById('sort').value = sort; });
 
   function go(params) {
     var u = new URL(location.href);
@@ -81,11 +86,11 @@
 
   (async function () {
     if (!q) {
-      document.getElementById('head').innerHTML = '<h1>검색</h1><p>상품명이나 브랜드를 입력해 찾아보세요.</p>';
+      document.getElementById('head').innerHTML = '<h1>검색</h1><p>상품명을 입력해 찾아보세요.</p>';
       document.getElementById('count').textContent = '';
       document.getElementById('grid').innerHTML =
         '<div class="empty" style="grid-column:1/-1"><h3>검색어를 입력해 주세요</h3>' +
-        '<p>상단 검색창에서 상품명이나 브랜드를 검색할 수 있습니다.</p>' +
+        '<p>상단 검색창에서 상품명을 검색할 수 있습니다.</p>' +
         '<a class="btn btn-primary" href="category.html">전체 상품 보기</a></div>';
       return;
     }
@@ -94,7 +99,7 @@
     document.getElementById('grid').innerHTML = Store.skeletonGrid(SIZE);
 
     var r = await Store.api('GET', '/products?q=' + encodeURIComponent(q) +
-      '&sort=' + encodeURIComponent(sort) + '&page=' + page + '&size=' + SIZE, { noAuth: true });
+      (sort ? '&sort=' + sort : '') + '&page=' + page + '&size=' + SIZE, { noAuth: true });
 
     if (!r.ok) {
       document.getElementById('count').textContent = '';

@@ -402,7 +402,7 @@
         '<span class="brand-tag">STORE</span>' +
         '<nav class="site-nav" id="nav-cats"></nav>' +
         '<form class="header-search" onsubmit="return Store.search(this)">' +
-          '<input name="q" placeholder="상품·브랜드 검색" value="' + esc(qs('q') || '') + '" aria-label="검색">' +
+          '<input name="q" placeholder="상품 검색" value="' + esc(qs('q') || '') + '" aria-label="검색">' +
           '<button type="submit" aria-label="검색">⌕</button>' +
         '</form>' +
         '<div class="header-actions">' +
