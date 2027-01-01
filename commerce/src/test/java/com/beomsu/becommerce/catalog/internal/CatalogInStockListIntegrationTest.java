@@ -78,6 +78,9 @@ class CatalogInStockListIntegrationTest {
             assertThat(ids(page)).as(sort).hasSize(2).containsExactlyElementsOf(expected);
             assertThat(page.get("totalElements").asLong()).isEqualTo(2);
         }
+        // 위의 비교는 두 질의가 같은 정렬 코드를 지나므로, 방향은 값으로 한 번 더 본다
+        assertThat(ids(get("/api/v1/products?productType=" + TYPE + "&inStock=true&sort=price_desc")))
+                .containsExactly(NO_STOCK_ROW, STOCKED);
         JsonNode second = get("/api/v1/products?productType=" + TYPE + "&inStock=true&sort=price_asc&page=1&size=1");
         assertThat(ids(second)).containsExactly(NO_STOCK_ROW);
         assertThat(second.get("totalPages").asInt()).isEqualTo(2);
