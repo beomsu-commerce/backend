@@ -21,6 +21,8 @@ MAIN_ROOT = MAIN_SOURCES + "com/beomsu/becommerce/"
 BUILD_FILES = ("build.gradle", "settings.gradle", "gradle.properties", "media/build.gradle")
 # 모든 모듈의 예외를 HTTP 상태로 바꾼다. order 에 기대지 않는 모듈의 테스트도 이 파일의 영향을 받는다
 GLOBAL_HANDLER = MAIN_ROOT + "order/web/GlobalExceptionHandler.java"
+# 요청을 먼저 받는 필터가 여기 있지만 이 모듈에 기대는 모듈은 없다
+REQUEST_FILTERS = MAIN_ROOT + "ratelimit/"
 
 
 def reason(status, path):
@@ -39,6 +41,8 @@ def reason(status, path):
         return "모듈에 들지 않는 클래스"
     if path == GLOBAL_HANDLER:
         return "전역 예외 처리"
+    if java and path.startswith(REQUEST_FILTERS):
+        return "여러 모듈의 요청을 거르는 필터"
     # Modulith 는 지금 있는 타입만 모듈에 댄다. 지운 클래스(옮기거나 이름을 바꾼 옛 경로 포함)는 어느 모듈에도 안 잡힌다
     if java and status == "D" and path.startswith(MAIN_SOURCES):
         return "지운 제품 클래스"

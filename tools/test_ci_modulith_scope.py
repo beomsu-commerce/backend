@@ -93,6 +93,9 @@ class ScopeTest(unittest.TestCase):
     def test_global_exception_handler(self):
         self.assert_full_with_module_change(MAIN + "order/web/GlobalExceptionHandler.java")
 
+    def test_request_filter(self):
+        self.assert_full_with_module_change(MAIN + "ratelimit/RateLimitFilter.java")
+
     def test_test_helper(self):
         self.assert_full_with_module_change(HELPER)
 
