@@ -26,6 +26,7 @@ import com.beomsu.becommerce.shared.Money;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.util.List;
 import java.util.Optional;
@@ -490,6 +491,40 @@ class CheckoutServiceTest {
         assertThat(result.orderNo()).isNotBlank();
         assertThat(result.expiresAt()).isNotNull();
         verify(orderRepository).save(any(Order.class));
+    }
+
+    @Test
+    @DisplayName("주문 줄과 주문에 상품의 판매자를 적는다")
+    void createOrderKeepsSellerOfProduct() {
+        when(productCatalogFacts.findOrderable(100L))
+                .thenReturn(Optional.of(new ProductCatalogFacts.OrderableProduct("입점상품", 10_000, 7L)));
+
+        service.createOrder(1L, List.of(new OrderLine(100L, 2)));
+
+        Order saved = savedOrder();
+        assertThat(saved.getSellerId()).isEqualTo(7L);
+        assertThat(saved.getItems()).extracting(OrderItem::getSellerId).containsExactly(7L);
+    }
+
+    @Test
+    @DisplayName("방송 특가 주문은 상품 가격 대신 받은 특가로 만들고 판매자는 상품의 것을 적는다")
+    void specialPriceOrderUsesGivenPriceAndSellerOfProduct() {
+        when(productCatalogFacts.findOrderable(100L))
+                .thenReturn(Optional.of(new ProductCatalogFacts.OrderableProduct("입점상품", 10_000, 7L)));
+
+        CreateOrderResult result = service.createSpecialPriceOrder(1L, 100L, 3_000);
+
+        assertThat(result.totalAmount()).isEqualTo(3_000);
+        assertThat(savedOrder().getItems()).singleElement().satisfies(item -> {
+            assertThat(item.getUnitPrice()).isEqualTo(3_000);
+            assertThat(item.getSellerId()).isEqualTo(7L);
+        });
+    }
+
+    private Order savedOrder() {
+        ArgumentCaptor<Order> saved = ArgumentCaptor.forClass(Order.class);
+        verify(orderRepository).save(saved.capture());
+        return saved.getValue();
     }
 
     @Test

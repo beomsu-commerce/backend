@@ -120,4 +120,5 @@ order ──→ catalog ──→ inventory ──→ queue
 - 모듈이 둘 늘어 PR마다 도는 통합 시험의 범위가 달라짐(#278). 재고를 고치면 재고에 의존하는 모듈의 시험이 모두 돎
 - 모듈 시험은 SQL 조인을 보지 못함. `CatalogDocs`와 대사의 불변식 질의가 그런 자리임
 - 상품과 재고 예외의 HTTP 상태는 `order/web/GlobalExceptionHandler`가 정함. 클래스 의존은 없지만 실행 때는 주문 쪽에 기댐. 다른 모듈도 이미 같음
+  - 상품, 찜, 쇼츠가 `order`에 의존하지 않게 되어, 상태표만 고친 PR에서는 그 모듈들의 통합 시험이 돌지 않음. 상품 없음(404)과 재고 부족(409)은 `CatalogInventoryErrorStatusTest`로 고정
 - 색인 반영 지연을 늘 재는 경보는 없음. 6절의 조건은 실측을 다시 돌려 확인해야 함

@@ -18,6 +18,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -79,5 +80,16 @@ class ProductCatalogFactsOrderableQueryTest {
         });
 
         assertThat(statistics.getPrepareStatementCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("입점 판매자의 상품은 그 판매자 번호를 넘긴다")
+    void passesSellerOfProduct() {
+        Product product = Product.of(2L, "상품B", 5_000L, null, null, null, null, false, Instant.EPOCH);
+        ReflectionTestUtils.setField(product, "sellerId", 7L);   // 기본값 1과 구별되게
+        products.save(product);
+
+        assertThat(facts.findOrderable(2L))
+                .contains(new ProductCatalogFacts.OrderableProduct("상품B", 5_000L, 7L));
     }
 }
