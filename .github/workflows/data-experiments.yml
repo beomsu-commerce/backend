@@ -1,0 +1,105 @@
+name: data experiments
+
+# data/ 1장 실험 넷(#607). 실험마다 러너와 MySQL 볼륨을 새로 쓰고 결과를 artifact 와 job summary 로 남긴다.
+# 가설이 틀린 것은 성공(0)이고, 조건 미달(2)과 실행 오류(1)만 실패한다.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'data/chapters/01-daily-revenue/**'
+      - 'data/loadgen/**'
+      - 'data/tests/**'
+      - 'data/compose/compose.yaml'
+      - 'data/compose/compose.experiments.yaml'
+      - 'data/compose/init/mysql/**'
+      - 'data/scripts/doctor.sh'
+      - '.github/workflows/data-experiments.yml'
+      # 글과 결과 파일만 고친 PR 에서는 다시 재지 않는다
+      - '!data/**/*.md'
+      - '!data/chapters/**/results/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: data-experiments-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: unit tests (no DB)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install requirements
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q -r data/loadgen/requirements.txt
+      - name: Run unit tests
+        run: '"$RUNNER_TEMP/venv/bin/python" -m unittest discover -s data/tests -v'
+
+  experiment:
+    name: ${{ matrix.experiment }}
+    needs: unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        experiment:
+          - e1-1-join-fanout
+          - e1-2-day-boundary
+          - e1-3-cancel-date
+          - e1-4-analytic-load
+    env:
+      COMPOSE_FILE: compose.yaml:compose.experiments.yaml
+      BCD_BUFFER_POOL: '268435456'
+      BCD_EXPECT_BUFFER_POOL: '268435456'
+      BCD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+      OUT: ${{ github.workspace }}/experiment-results
+    steps:
+      # PR 의 병합 커밋 대신 BCD_COMMIT 과 같은 커밋을 재서 결과에 적힌 커밋과 맞춘다
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Install requirements
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q -r data/loadgen/requirements.txt
+
+      - name: Start MySQL
+        working-directory: data/compose
+        run: docker compose up -d --wait
+
+      - name: Record machine state
+        working-directory: data
+        run: |
+          set -o pipefail
+          mkdir -p "$OUT"
+          scripts/doctor.sh | tee "$OUT/doctor.txt"
+
+      - name: Run experiment
+        working-directory: data/chapters/01-daily-revenue/${{ matrix.experiment }}
+        run: '"$RUNNER_TEMP/venv/bin/python" run.py --out "$OUT"'
+
+      - name: Write job summary
+        if: always()
+        run: |
+          if [ -f "$OUT/result.md" ]; then cat "$OUT/result.md" >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: data-${{ matrix.experiment }}
+          path: experiment-results
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Stop MySQL
+        if: always()
+        working-directory: data/compose
+        run: docker compose down -v

@@ -1,0 +1,124 @@
+{
+  "인자": {
+    "host": "127.0.0.1",
+    "port": "3306",
+    "user": "becommerce",
+    "orders": "200000",
+    "start_date": "2026-11-02",
+    "days": "7",
+    "seed": "42",
+    "reset": "False",
+    "expect_buffer_pool": "268435456"
+  },
+  "load": {
+    "seconds": 529.6,
+    "orders": 200000,
+    "unknown": 3921,
+    "resolved": 3921,
+    "cancels": 19793,
+    "confirmed": 198476
+  },
+  "환경": {
+    "장비": "GitHub Actions",
+    "OS": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+    "CPU": "AMD EPYC 7763 64-Core Processor",
+    "논리 CPU": 4,
+    "메모리_GiB": 15.6,
+    "MySQL": "8.4.11",
+    "innodb_buffer_pool_size": 268435456,
+    "커밋": "0850098377cbd526766defa20e0146e0958cc495",
+    "실행 시각(UTC)": "2027-01-01T15:28:16Z"
+  },
+  "조건 확인": {
+    "승인": 198797,
+    "취소": 19793,
+    "결과 모름": 3921,
+    "날짜를 넘긴 취소": 11153
+  },
+  "데이터": {
+    "데이터와 색인 바이트": 320356352,
+    "주문 행": 200000
+  },
+  "판정": {
+    "부푼 합계(쿼리)": 101988350500,
+    "부푼 합계(주문별 계산)": 101988350500,
+    "정답": 20679890900,
+    "원인 확인(1원까지 일치)": "확인",
+    "원인 차이_원": 0,
+    "부푼 배수": 4.9318,
+    "가설(4~6배)": "맞음",
+    "미리 집계 오차_원": 0,
+    "고친 쿼리(오차 0원)": "맞음",
+    "SUM(DISTINCT) 오차_원": -20037711600,
+    "SUM(DISTINCT) 오차율": -0.968947
+  },
+  "실행 시간": {
+    "naive": {
+      "중앙값_ms": 2195.57,
+      "최솟값_ms": 2178.41,
+      "최댓값_ms": 2231.1
+    },
+    "preaggregated": {
+      "중앙값_ms": 2080.57,
+      "최솟값_ms": 2049.88,
+      "최댓값_ms": 2102.43
+    },
+    "sum_distinct": {
+      "중앙값_ms": 2306.84,
+      "최솟값_ms": 2280.03,
+      "최댓값_ms": 2343.3
+    }
+  },
+  "주문당 행 수 분포": [
+    {
+      "상품 줄": 1,
+      "상태 이력": 2,
+      "주문": 59044
+    },
+    {
+      "상품 줄": 1,
+      "상태 이력": 3,
+      "주문": 7419
+    },
+    {
+      "상품 줄": 1,
+      "상태 이력": 4,
+      "주문": 80
+    },
+    {
+      "상품 줄": 2,
+      "상태 이력": 2,
+      "주문": 58682
+    },
+    {
+      "상품 줄": 2,
+      "상태 이력": 3,
+      "주문": 7236
+    },
+    {
+      "상품 줄": 2,
+      "상태 이력": 4,
+      "주문": 84
+    },
+    {
+      "상품 줄": 3,
+      "상태 이력": 2,
+      "주문": 58821
+    },
+    {
+      "상품 줄": 3,
+      "상태 이력": 3,
+      "주문": 7334
+    },
+    {
+      "상품 줄": 3,
+      "상태 이력": 4,
+      "주문": 97
+    }
+  ],
+  "실행 계획": {
+    "naive": "-> Aggregate: sum(o.total_amount)  (cost=76222 rows=1) (actual time=2526..2526 rows=1 loops=1)\n    -> Nested loop inner join  (cost=67073 rows=91491) (actual time=0.101..2474 rows=839577 loops=1)\n        -> Nested loop inner join  (cost=47072 rows=43266) (actual time=0.0969..1727 rows=397303 loops=1)\n            -> Nested loop inner join  (cost=37290 rows=21780) (actual time=0.0936..1333 rows=198797 loops=1)\n                -> Nested loop inner join  (cost=29667 rows=21780) (actual time=0.0847..577 rows=198797 loops=1)\n                    -> Filter: (r.seq = 0)  (cost=22044 rows=21780) (actual time=0.0759..60.9 rows=198797 loops=1)\n                        -> Covering index scan on r using uk_internal_record_order_seq  (cost=22044 rows=217795) (actual time=0.072..42.7 rows=218590 loops=1)\n                    -> Covering index lookup on p using idx_payments_order (order_no=r.order_no)  (cost=0.25 rows=1) (actual time=0.00212..0.00244 rows=1 loops=198797)\n                -> Single-row index lookup on o using uk_orders_order_no (order_no=r.order_no)  (cost=0.25 rows=1) (actual time=0.00362..0.00365 rows=1 loops=198797)\n            -> Covering index lookup on i using fk_order_items_order (order_id=o.id)  (cost=0.25 rows=1.99) (actual time=0.00142..0.00176 rows=2 loops=198797)\n        -> Covering index lookup on h using idx_payment_history_payment (payment_id=p.id)  (cost=0.251 rows=2.11) (actual time=0.00136..0.00164 rows=2.11 loops=397303)\n",
+    "preaggregated": "-> Aggregate: sum(o.total_amount)  (cost=174e+12 rows=1) (actual time=2419..2419 rows=1 loops=1)\n    -> Nested loop inner join  (cost=87.1e+12 rows=871e+12) (actual time=427..2403 rows=198797 loops=1)\n        -> Nested loop inner join  (cost=436e+6 rows=4.36e+9) (actual time=210..1869 rows=198797 loops=1)\n            -> Nested loop inner join  (cost=37290 rows=21780) (actual time=0.116..1340 rows=198797 loops=1)\n                -> Nested loop inner join  (cost=29667 rows=21780) (actual time=0.108..587 rows=198797 loops=1)\n                    -> Filter: (r.seq = 0)  (cost=22044 rows=21780) (actual time=0.0988..61 rows=198797 loops=1)\n                        -> Covering index scan on r using uk_internal_record_order_seq  (cost=22044 rows=217795) (actual time=0.098..42.3 rows=218590 loops=1)\n                    -> Covering index lookup on p using idx_payments_order (order_no=r.order_no)  (cost=0.25 rows=1) (actual time=0.00215..0.00249 rows=1 loops=198797)\n                -> Single-row index lookup on o using uk_orders_order_no (order_no=r.order_no)  (cost=0.25 rows=1) (actual time=0.0036..0.00363 rows=1 loops=198797)\n            -> Index lookup on i using <auto_key0> (order_id=o.id)  (cost=101242..101244 rows=10) (actual time=0.00235..0.0025 rows=1 loops=198797)\n                -> Materialize  (cost=101241..101241 rows=200075) (actual time=210..210 rows=200000 loops=1)\n                    -> Group aggregate: count(0)  (cost=81234 rows=200075) (actual time=0.468..74.7 rows=200000 loops=1)\n                        -> Covering index scan on order_items using fk_order_items_order  (cost=41488 rows=397460) (actual time=0.467..46.9 rows=399700 loops=1)\n        -> Index lookup on h using <auto_key0> (payment_id=p.id)  (cost=104873..104875 rows=10) (actual time=0.00234..0.00249 rows=1 loops=198797)\n            -> Materialize  (cost=104873..104873 rows=199924) (actual time=217..217 rows=200000 loops=1)\n                -> Group aggregate: count(0)  (cost=84881 rows=199924) (actual time=0.551..77.7 rows=200000 loops=1)\n                    -> Covering index scan on payment_history using idx_payment_history_payment  (cost=42605 rows=422759) (actual time=0.549..51 rows=423714 loops=1)\n"
+  },
+  "상태": "판정함"
+}
