@@ -3,10 +3,14 @@ package com.beomsu.becommerce.catalog.search;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -15,6 +19,7 @@ import java.util.Map;
 import java.util.Set;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
+import org.apache.kafka.common.TopicPartition;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,13 +28,16 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.autoconfigure.kafka.ConcurrentKafkaListenerContainerFactoryConfigurer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Profile;
+import org.springframework.context.event.EventListener;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.event.ConsumerStoppedEvent;
 import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.kafka.listener.MessageListenerContainer;
 import org.springframework.kafka.listener.RetryListener;
 import org.springframework.stereotype.Component;
 import org.springframework.util.backoff.BackOff;
@@ -51,9 +59,15 @@ import org.springframework.web.client.RestClient;
  *   <li><b>문서 하나가 거절됨(400 같은 4xx) · 키를 읽지 못함</b>: 다시 보내도 같은 답이다. 세고({@code catalog.search.indexer.rejected})
  *       넘긴다. 던지면 배치 전체가 재시도에 묶여 같은 배치의 다른 변경까지 늦는다</li>
  *   <li><b>엔진이 못 받음(연결 실패, 시간 초과, 5xx, 429, 인증·쓰기 차단·색인 없음)</b>: 던져서 컨테이너가 배치를 성공할 때까지
- *       다시 시도하게 한다(#615). 삼키면 색인이 조용히 낡는다</li>
+ *       다시 시도하게 한다(#615). 삼키면 색인이 조용히 낡는다. {@code Error} 도 {@link IllegalStateException} 으로 감싸
+ *       던진다. spring-kafka 3.3.2 의 리스너 어댑터는 {@code Error} 를 다시 던지지 않아, 그대로 두면 오프셋이 커밋된다</li>
  * </ul>
- * 본문은 UTF-8 바이트로 보낸다. 문자열로 주면 {@code application/x-ndjson} 에 문자셋이 없어 기본 문자셋으로 인코딩되고,
+ *
+ * <p>재시도는 경고 로그만 남기므로, 반영이 막힌 지 지난 초를 {@code catalog.search.indexer.stalled.seconds} 로 낸다(#625).
+ * 지금 묶음이 처음 실패한 때부터 재고, 성공하거나 다른 묶음이 오거나 컨테이너를 정상으로 멈추면 0 이다. 보내던 묶음이 없는데
+ * 컨슈머가 오류로 멈추면 멈춘 때부터 잰다. 리스너 스레드가 하나라는 전제(기본 설정)다.
+ *
+ * <p>본문은 UTF-8 바이트로 보낸다. 문자열로 주면 {@code application/x-ndjson} 에 문자셋이 없어 기본 문자셋으로 인코딩되고,
  * 설명에 비 ASCII 문자가 있는 상품이 ES 에서 JSON 파싱 오류로 거절됐다.
  */
 @Component
@@ -63,6 +77,7 @@ import org.springframework.web.client.RestClient;
 class EngineIndexer {
 
     private static final Logger log = LoggerFactory.getLogger(EngineIndexer.class);
+    private static final String GROUP_ID = "catalog-search-engine-indexer";
     static final MediaType NDJSON = new MediaType("application", "x-ndjson", StandardCharsets.UTF_8);
 
     /** 재시도 간격은 1초에서 두 배씩 늘어 30초에서 멈춘다. */
@@ -78,12 +93,20 @@ class EngineIndexer {
     private final String index;
     private final ObjectMapper json = new ObjectMapper();
     private final Counter rejected;
+    private final Clock clock;
+
+    /** 반영이 막힌 상태. 없으면 {@code null}. 컨슈머 스레드가 쓰고 수집 스레드가 읽는다. */
+    private volatile Stall stall;
+
+    /** 묶음은 파티션마다의 첫 오프셋으로 알아본다. 보내던 묶음 없이 컨슈머가 멈췄으면 빈 맵이다. */
+    private record Stall(Map<TopicPartition, Long> batch, Instant since) {
+    }
 
     @Autowired
     EngineIndexer(CatalogDocs docs, MeterRegistry registry,
                   @Value("${app.catalog.search.engine-url:http://localhost:9200}") String engineUrl,
                   @Value("${app.catalog.search.index:products}") String index) {
-        this(docs, registry, RestClient.builder().baseUrl(engineUrl).requestFactory(timeouts()), index);
+        this(docs, registry, RestClient.builder().baseUrl(engineUrl).requestFactory(timeouts()), index, Clock.systemUTC());
     }
 
     private static SimpleClientHttpRequestFactory timeouts() {
@@ -94,10 +117,41 @@ class EngineIndexer {
     }
 
     EngineIndexer(CatalogDocs docs, MeterRegistry registry, RestClient.Builder client, String index) {
+        this(docs, registry, client, index, Clock.systemUTC());
+    }
+
+    EngineIndexer(CatalogDocs docs, MeterRegistry registry, RestClient.Builder client, String index, Clock clock) {
         this.docs = docs;
         this.client = client.build();
         this.index = index;
         this.rejected = Counter.builder("catalog.search.indexer.rejected").register(registry);
+        this.clock = clock;
+        Gauge.builder("catalog.search.indexer.stalled.seconds", this, EngineIndexer::stalledSeconds)
+                .description("색인 반영이 막힌 지 지난 초. 막히지 않았으면 0")
+                .register(registry);
+    }
+
+    private double stalledSeconds() {
+        Stall current = stall;
+        // 시각을 맞추느라 시계가 뒤로 가도 음수를 내지 않는다
+        return current == null ? 0 : Math.max(0, Duration.between(current.since(), clock.instant()).toMillis() / 1000.0);
+    }
+
+    /**
+     * 정상으로 멈춘 컨테이너는 다시 보내는 일이 없으므로 0 으로 돌린다. 오류로 멈추면(권한 · 인증 실패, {@code Error} 등) 색인이
+     * 반영되지 않으므로 값을 남기고, 보내던 묶음이 없었으면 멈춘 때부터 잰다.
+     */
+    @EventListener
+    void stopped(ConsumerStoppedEvent event) {
+        if (!(event.getSource() instanceof MessageListenerContainer container)
+                || !GROUP_ID.equals(container.getGroupId())) {
+            return;
+        }
+        if (event.getReason() == ConsumerStoppedEvent.Reason.NORMAL) {
+            stall = null;
+        } else if (stall == null) {
+            stall = new Stall(Map.of(), clock.instant());
+        }
     }
 
     /**
@@ -143,9 +197,29 @@ class EngineIndexer {
     }
 
     @KafkaListener(topics = "${app.catalog.search.cdc.topic:catalog.change}",
-            groupId = "catalog-search-engine-indexer", batch = "true",
+            groupId = GROUP_ID, batch = "true",
             containerFactory = "catalogIndexerContainerFactory")
     void on(List<ConsumerRecord<String, String>> records) throws Exception {
+        Map<TopicPartition, Long> batch = new HashMap<>();
+        records.forEach(r -> batch.putIfAbsent(new TopicPartition(r.topic(), r.partition()), r.offset()));
+        if (stall != null && !stall.batch().equals(batch)) {
+            stall = null;
+        }
+        try {
+            apply(records);
+        } catch (Exception | Error e) {
+            if (stall == null) {
+                stall = new Stall(batch, clock.instant());
+            }
+            if (e instanceof Error) {
+                throw new IllegalStateException("색인 반영 중 Error", e);   // Error 째로 던지면 커밋된다
+            }
+            throw e;
+        }
+        stall = null;
+    }
+
+    private void apply(List<ConsumerRecord<String, String>> records) throws Exception {
         Set<Long> ids = new LinkedHashSet<>();
         List<ConsumerRecord<String, String>> unreadable = new ArrayList<>();
         for (ConsumerRecord<String, String> r : records) {

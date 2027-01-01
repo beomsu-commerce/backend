@@ -186,6 +186,7 @@ ObjectMapper(Spring 기본)로 읽는데, Jackson 은 `Instant` 의 **숫자를 
 
 - 설정: [`register-catalog-connector.json`](./register-catalog-connector.json)
 - 앱: `app.catalog.search.cdc.enabled=true`(기본) + kafka 프로파일
+- ES · OpenSearch 색인기가 300초 넘게 반영하지 못하면(같은 묶음의 실패가 이어지거나 컨슈머가 오류로 멈춤) `CatalogIndexerStalled` 경보가 울림(`catalog_search_indexer_stalled_seconds`)
 
 ```bash
 # 토픽을 먼저 만든다. 없는 토픽을 구독하면 앱이 파티션을 늦게(메타데이터 갱신 주기만큼) 받는다

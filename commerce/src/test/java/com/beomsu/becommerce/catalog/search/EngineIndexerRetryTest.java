@@ -26,6 +26,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.MockConsumer;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.errors.TopicAuthorizationException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -36,6 +37,7 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.listener.CommonErrorHandler;
 import org.springframework.util.backoff.BackOffExecution;
@@ -53,6 +55,8 @@ class EngineIndexerRetryTest {
     /** bulk 본문을 받아 상태 코드를 정한다. 200 이면 본문의 문서를 반영한 것으로 적는다. */
     private volatile Function<String, Integer> engine = body -> 200;
     private volatile String answer = OK;
+    private volatile Error databaseError;                                 // 있으면 상품을 읽다가 던진다
+    private final AtomicInteger reads = new AtomicInteger();
     private final Set<String> applied = ConcurrentHashMap.newKeySet();
     private final AtomicInteger requests = new AtomicInteger();
     private final Map<TopicPartition, Long> committed = new ConcurrentHashMap<>();
@@ -105,6 +109,10 @@ class EngineIndexerRetryTest {
         CatalogDocs docs = new CatalogDocs(null) {
             @Override
             public List<LuceneProductSearch.Doc> byIds(Collection<Long> ids) {
+                reads.incrementAndGet();
+                if (databaseError != null) {
+                    throw databaseError;
+                }
                 return ids.stream().map(id -> new LuceneProductSearch.Doc(
                         id, "name", "type", "description", "category", null, "black", 1_000L, true)).toList();
             }
@@ -184,6 +192,105 @@ class EngineIndexerRetryTest {
         });
         assertThat(Duration.ofNanos(System.nanoTime() - closing[0])).isLessThan(Duration.ofSeconds(5));
         assertThat(committed).isEmpty();
+    }
+
+    private double stalledSeconds() {
+        return registry.get("catalog.search.indexer.stalled.seconds").gauge().value();
+    }
+
+    @Test
+    @DisplayName("재시도 중에 파티션을 잃어도 같은 묶음을 계속 보내고, 성공하면 막힌 시간은 0 이다")
+    void stallClearsAfterPartitionIsRevoked() {
+        engine = body -> 503;
+        app().run(context -> {
+            publish(context, "1");
+            await().atMost(Duration.ofSeconds(5)).until(() -> stalledSeconds() > 0);
+
+            consumer.schedulePollTask(() -> consumer.rebalance(List.of()));     // 다른 인스턴스로 넘어갔다
+            await().until(() -> consumer.assignment().isEmpty());
+            int sent = requests.get();
+            await().atMost(Duration.ofSeconds(10)).until(() -> requests.get() > sent);
+            assertThat(stalledSeconds()).isPositive();
+
+            engine = body -> 200;
+            await().atMost(Duration.ofSeconds(10)).until(() -> stalledSeconds() == 0);
+        });
+    }
+
+    @Test
+    @DisplayName("막힌 채 컨테이너를 멈추면 막힌 시간이 계속 늘지 않고 0 이 된다")
+    void stallClearsWhenContainerStops() {
+        engine = body -> 503;
+        app().run(context -> {
+            publish(context, "1");
+            await().atMost(Duration.ofSeconds(5)).until(() -> stalledSeconds() > 0);
+
+            context.getBean(KafkaListenerEndpointRegistry.class).stop();
+
+            await().atMost(Duration.ofSeconds(5)).until(() -> stalledSeconds() == 0);
+        });
+    }
+
+    @Test
+    @DisplayName("첫 시도에서 Error 가 나도 오프셋을 넘기지 않고 다시 시도하며, 회복하면 반영하고 0 이 된다")
+    void errorOnFirstAttemptIsRetried() {
+        databaseError = new NoClassDefFoundError("probe");
+        app().run(context -> {
+            publish(context, "1");
+            await().atMost(Duration.ofSeconds(5)).until(() -> reads.get() > 0);
+            assertRetriedUntilRecovered(() -> databaseError = null);
+        });
+    }
+
+    @Test
+    @DisplayName("503 뒤의 재시도에서 Error 가 나도 오프셋을 넘기지 않고, 회복하면 반영하고 0 이 된다")
+    void errorDuringRetryIsRetried() {
+        engine = body -> 503;
+        app().run(context -> {
+            publish(context, "1");
+            await().atMost(Duration.ofSeconds(5)).until(() -> requests.get() > 0);
+            databaseError = new NoClassDefFoundError("probe");
+            engine = body -> 200;
+            assertRetriedUntilRecovered(() -> databaseError = null);
+        });
+    }
+
+    private void assertRetriedUntilRecovered(Runnable recover) {
+        int before = reads.get();
+        // 첫 재시도 간격 1초 뒤에도 커밋 없이 다시 읽는다
+        await().atMost(Duration.ofSeconds(10)).until(() -> reads.get() > before && stalledSeconds() > 0);
+        assertThat(committed).isEmpty();
+        double stalled = stalledSeconds();
+        await().atMost(Duration.ofSeconds(2)).until(() -> stalledSeconds() > stalled);
+
+        recover.run();
+
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(committed).containsEntry(PARTITION, 1L));
+        assertThat(applied).containsExactly("1");
+        await().atMost(Duration.ofSeconds(2)).until(() -> stalledSeconds() == 0);
+    }
+
+    @Test
+    @DisplayName("권한 오류로 컨슈머가 멈추면 보내던 묶음이 없어도 멈춘 때부터 잰다")
+    void stallStartsWhenConsumerStopsOnAuthorizationError() {
+        app().run(context -> {
+            assertThat(context).hasNotFailed();
+            await().until(() -> !consumer.subscription().isEmpty());
+            assertThat(stalledSeconds()).isZero();
+
+            consumer.setPollException(new TopicAuthorizationException("probe"));
+
+            await().atMost(Duration.ofSeconds(5)).until(() -> stalledSeconds() > 0);
+        });
+    }
+
+    @Test
+    @DisplayName("Lucene 기본 구성에서는 색인기도 막힘 지표도 없다")
+    void noStallMetricWithLucene() {
+        app().withPropertyValues("app.catalog.search.engine=lucene").run(context -> {
+            assertThat(context).hasNotFailed().doesNotHaveBean(EngineIndexer.class);
+            assertThat(registry.find("catalog.search.indexer.stalled.seconds").gauge()).isNull();
+        });
     }
 
     @Test

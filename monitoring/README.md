@@ -11,6 +11,9 @@ Actuator + Micrometer → Prometheus → Grafana.
 - `recon_pending_count`: 사람 확인이 필요한 PENDING(미해결) 대사 건수. `ReconciliationMetrics` 게이지.
 - `recon_pending_oldest_age_seconds`: 가장 오래된 PENDING 대사 건의 경과 시간(초). 미해결이 없으면 0.
   `ReconciliationMetrics` 게이지. **대사 적체 SLO**의 소스.
+- `catalog_search_indexer_stalled_seconds`: 외부 검색 엔진 색인기의 반영이 막힌 지 지난 시간(초). 지금 묶음이 처음 실패한
+  때부터 재고, 보내던 묶음 없이 컨슈머가 권한 · 인증 오류 등으로 멈추면 멈춘 때부터 잰다. 막히지 않았거나 컨테이너를
+  정상으로 멈췄으면 0. `EngineIndexer` 게이지이고 ES · OpenSearch 색인기를 켠 구성에만 있다.
 - Spring Boot 기본: `http_server_requests_seconds_bucket`(p95/p99. 히스토그램 버킷을
   `management.metrics.distribution.percentiles-histogram.http.server.requests=true`로 켜야 노출된다.
   안 켜면 `_count/_sum/_max`만 나와 분위수 산출이 불가능하다), `hikaricp_connections_*`(풀 사용률),
@@ -59,6 +62,7 @@ prometheus는 `host.docker.internal:8080`을 스크레이프하므로 앱은 호
 | UnknownPaymentAging | 미확정 결제 최고 경과 > 600초 (5m 지속) | critical |
 | DeadlockRetrySpike | 방송 특가 주문, 결제, 취소의 데드락 재시도 > 10회/분 (5m 지속) | warning |
 | ReconPendingBacklog | 대사 PENDING 최고 경과 > 900초 (5m 지속) | warning |
+| CatalogIndexerStalled | 검색 색인기의 반영이 300초 넘게 막힘 | warning |
 
 > 성공률 알림은 트래픽이 없으면 분모가 0(0/0=NaN)이라 발화하지 않는다. 유휴 시 오탐이 없다.
 
