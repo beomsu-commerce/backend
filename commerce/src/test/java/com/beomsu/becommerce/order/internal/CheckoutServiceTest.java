@@ -14,8 +14,7 @@ import com.beomsu.becommerce.order.recovery.CheckoutRecoveryService;
 import com.beomsu.becommerce.order.compensation.CompensationService;
 import com.beomsu.becommerce.inventory.StockDeductionService;
 import com.beomsu.becommerce.inventory.StockReservationService;
-import com.beomsu.becommerce.order.catalog.ProductRepository;
-import com.beomsu.becommerce.order.catalog.Product;
+import com.beomsu.becommerce.catalog.ProductCatalogFacts;
 import com.beomsu.becommerce.payment.ApprovalOutcome;
 import com.beomsu.becommerce.payment.ConfirmResult;
 import com.beomsu.becommerce.payment.PaymentService;
@@ -49,7 +48,7 @@ class CheckoutServiceTest {
     private PaymentService paymentService;
     private OrderRepository orderRepository;
     private StockDeductionService stockDeductionService;
-    private ProductRepository productRepository;
+    private ProductCatalogFacts productCatalogFacts;
     private PointService pointService;
     private WalletService walletService;
     private CompensationService compensationService;
@@ -61,7 +60,7 @@ class CheckoutServiceTest {
         paymentService = mock(PaymentService.class);
         orderRepository = mock(OrderRepository.class);
         stockDeductionService = mock(StockDeductionService.class);
-        productRepository = mock(ProductRepository.class);
+        productCatalogFacts = mock(ProductCatalogFacts.class);
         pointService = mock(PointService.class);
         walletService = mock(WalletService.class);
         compensationService = mock(CompensationService.class);
@@ -81,8 +80,13 @@ class CheckoutServiceTest {
         CheckoutTx checkoutTx = new CheckoutTx(paymentService, orderRepository,
                 stockDeductionService, pointService, walletService, compensationService, reservation);
         return new CheckoutService(paymentService, checkoutTx, recoveryService,
-                orderRepository, productRepository, queueService, reservation,
+                orderRepository, productCatalogFacts, queueService, reservation,
                 org.mockito.Mockito.mock(CouponRepository.class), gateProductIds, GATE_EVENT);
+    }
+
+    /** 플랫폼 직판(판매자 1) 상품. */
+    private static Optional<ProductCatalogFacts.OrderableProduct> orderable(String name, long price) {
+        return Optional.of(new ProductCatalogFacts.OrderableProduct(name, price, 1L));
     }
 
     private Order orderOf(long productId, int quantity) {
@@ -475,8 +479,8 @@ class CheckoutServiceTest {
     @DisplayName("주문 생성 시 가격은 서버 카탈로그에서 조회해 totalAmount를 확정한다")
     void createOrderUsesServerSidePrice() {
         when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(productRepository.findById(100L)).thenReturn(Optional.of(Product.of(100L, "상품A", 10_000)));
-        when(productRepository.findById(200L)).thenReturn(Optional.of(Product.of(200L, "상품B", 5_000)));
+        when(productCatalogFacts.findOrderable(100L)).thenReturn(orderable("상품A", 10_000));
+        when(productCatalogFacts.findOrderable(200L)).thenReturn(orderable("상품B", 5_000));
 
         CreateOrderResult result = service.createOrder(1L, List.of(
                 new OrderLine(100L, 2),
@@ -493,7 +497,7 @@ class CheckoutServiceTest {
     void tamperedApprovalAmountIsRejectedBeforePg() {
         // 서버 카탈로그 가격으로 주문이 만들어진다 — 클라이언트는 상품과 수량만 보낸다.
         when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(productRepository.findById(100L)).thenReturn(Optional.of(Product.of(100L, "상품A", 100_000)));
+        when(productCatalogFacts.findOrderable(100L)).thenReturn(orderable("상품A", 100_000));
         CreateOrderResult created = service.createOrder(1L, List.of(new OrderLine(100L, 1)));
         assertThat(created.totalAmount()).isEqualTo(100_000);
 
@@ -531,7 +535,7 @@ class CheckoutServiceTest {
                 .isInstanceOf(OrderException.class)
                 .satisfies(e -> assertThat(((OrderException) e).code()).isEqualTo("QUEUE_PASS_REQUIRED"));
 
-        verifyNoInteractions(productRepository);
+        verifyNoInteractions(productCatalogFacts);
         verify(orderRepository, never()).save(any(Order.class));
     }
 
@@ -541,7 +545,7 @@ class CheckoutServiceTest {
         CheckoutService gated = serviceWithGate(List.of(100L));
         when(queueService.hasEntryPass(GATE_EVENT, "1")).thenReturn(true);
         when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(productRepository.findById(100L)).thenReturn(Optional.of(Product.of(100L, "한정판", 50_000)));
+        when(productCatalogFacts.findOrderable(100L)).thenReturn(orderable("한정판", 50_000));
 
         CreateOrderResult result = gated.createOrder(1L, List.of(new OrderLine(100L, 1)));
 
@@ -555,7 +559,7 @@ class CheckoutServiceTest {
     void nonGatedProductSkipsPassCheck() {
         CheckoutService gated = serviceWithGate(List.of(999L));
         when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(productRepository.findById(100L)).thenReturn(Optional.of(Product.of(100L, "상품A", 10_000)));
+        when(productCatalogFacts.findOrderable(100L)).thenReturn(orderable("상품A", 10_000));
 
         gated.createOrder(1L, List.of(new OrderLine(100L, 1)));
 
@@ -567,7 +571,7 @@ class CheckoutServiceTest {
     @DisplayName("게이트 목록 빈 경우(기본): 대기열 검증 자체가 없다 — 기존 동작 100% 불변")
     void emptyGateListNeverChecksPass() {
         when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(productRepository.findById(100L)).thenReturn(Optional.of(Product.of(100L, "상품A", 10_000)));
+        when(productCatalogFacts.findOrderable(100L)).thenReturn(orderable("상품A", 10_000));
 
         service.createOrder(1L, List.of(new OrderLine(100L, 1)));
 

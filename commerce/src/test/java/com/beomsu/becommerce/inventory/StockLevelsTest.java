@@ -4,6 +4,7 @@ import com.beomsu.becommerce.inventory.internal.Stock;
 import com.beomsu.becommerce.inventory.internal.StockRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageRequest;
 
 import java.util.List;
 import java.util.Map;
@@ -11,6 +12,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** 행이 없을 때의 뜻은 읽는 쪽이 정한다. 여기서 0 으로 채우면 상품 화면이 품절로 바뀐다(ADR-100). */
@@ -34,5 +36,15 @@ class StockLevelsTest {
         when(stockRepository.findById(3L)).thenReturn(Optional.empty());
 
         assertThat(levels.quantityOf(3L)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("품절 id: 첫 쪽에서 limit 개만 읽는다")
+    void soldOutIdsReadsFirstPageOfLimit() {
+        when(stockRepository.findSoldOutIds(PageRequest.of(0, 7))).thenReturn(List.of(2L, 9L));
+
+        assertThat(levels.soldOutIds(7)).containsExactly(2L, 9L);
+
+        verify(stockRepository).findSoldOutIds(PageRequest.of(0, 7));
     }
 }

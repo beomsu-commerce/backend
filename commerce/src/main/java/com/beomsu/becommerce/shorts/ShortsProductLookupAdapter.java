@@ -1,6 +1,6 @@
 package com.beomsu.becommerce.shorts;
 
-import com.beomsu.becommerce.order.ProductCatalogFacts;
+import com.beomsu.becommerce.catalog.ProductCatalogFacts;
 import org.springframework.stereotype.Component;
 
 import java.util.Collection;
@@ -14,9 +14,9 @@ import java.util.List;
  * Java 모듈 시스템을 쓰지 않아 합법이다). media는 이 클래스의 존재를 모른다 — Spring이
  * {@link ProductLookup} 타입으로 주입할 때만 등장한다.
  *
- * <p>order가 공개한 읽기 전용 API({@link ProductCatalogFacts}, ADR-018)를 감싼다 — wishlist가
- * 쓰는 것과 같은 경로다. order는 이 클래스나 media를 전혀 모른다(의존 방향은
- * shorts → order 하나뿐, package-info.java의 allowedDependencies와 일치).
+ * <p>catalog가 공개한 읽기 전용 API({@link ProductCatalogFacts}, ADR-018)를 감싼다. wishlist가
+ * 쓰는 것과 같은 경로다. catalog는 이 클래스나 media를 전혀 모른다(의존 방향은
+ * shorts → catalog 하나뿐, package-info.java의 allowedDependencies와 일치).
  */
 @Component
 class ShortsProductLookupAdapter implements ProductLookup {

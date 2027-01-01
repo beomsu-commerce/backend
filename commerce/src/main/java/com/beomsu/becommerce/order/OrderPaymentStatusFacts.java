@@ -6,7 +6,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 주문의 결제 결과를 다른 모듈(live)에 내주는 공개 진입점(R13, ADR-085) — {@link ProductCatalogFacts}
+ * 주문의 결제 결과를 다른 모듈(live)에 내주는 공개 진입점(R13, ADR-085). catalog의 {@code ProductCatalogFacts}
  * 와 같은 이유(order.internal을 직접 참조하면 ModularityTests가 경계 침투로 잡는다), 이번엔
  * 읽기다. {@link OrderStatus}는 order 내부 상태머신이라 그대로 내보내지 않고, 호출하는 쪽이
  * 실제로 필요한 세 갈래(확정됨·결과 모름·그 외)로 미리 좁혀 내준다 — {@code

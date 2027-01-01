@@ -1,7 +1,7 @@
 package com.beomsu.becommerce.wishlist.internal;
 
-import com.beomsu.becommerce.order.ProductCatalogFacts;
-import com.beomsu.becommerce.order.ProductCatalogFacts.ProductCardFacts;
+import com.beomsu.becommerce.catalog.ProductCatalogFacts;
+import com.beomsu.becommerce.catalog.ProductCatalogFacts.ProductCardFacts;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 

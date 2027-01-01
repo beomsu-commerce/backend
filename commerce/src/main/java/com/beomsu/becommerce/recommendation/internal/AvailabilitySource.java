@@ -14,7 +14,7 @@ import java.util.Set;
  * 어디서 오든 같다.
  *
  * <p><b>왜 인터페이스인가</b>: 실제 재고를 읽는 포트로 바꿔 끼우는 자리가 여기다
- * ({@code order}가 {@code ProductCatalogFacts}로 상품 사실을 내주는 것과 같은 방식, ADR-018).
+ * ({@code catalog}가 {@code ProductCatalogFacts}로 상품 사실을 내주는 것과 같은 방식, ADR-018).
  * 그때 바뀌는 것은 이 구현 하나이고 {@link ConstraintChecker}와 정책은 그대로다.
  *
  * <p><b>{@link #version()}</b>이 지표를 가능하게 한다: "확인 창 안에서 사실이 몇 번 바뀌었는가"를

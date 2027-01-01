@@ -3,8 +3,7 @@ package com.beomsu.becommerce.order.internal;
 import com.beomsu.becommerce.inventory.StockReservationService;
 
 import com.beomsu.becommerce.order.recovery.CheckoutRecoveryService;
-import com.beomsu.becommerce.order.catalog.ProductRepository;
-import com.beomsu.becommerce.order.catalog.Product;
+import com.beomsu.becommerce.catalog.ProductCatalogFacts;
 import com.beomsu.becommerce.payment.ApprovalOutcome;
 import com.beomsu.becommerce.payment.PaymentService;
 import com.beomsu.becommerce.queue.QueueService;
@@ -36,7 +35,7 @@ public class CheckoutService {
     private final CheckoutTx checkoutTx;
     private final CheckoutRecoveryService recoveryService;
     private final OrderRepository orderRepository;
-    private final ProductRepository productRepository;
+    private final ProductCatalogFacts productCatalogFacts;
     private final QueueService queueService;
     private final StockReservationService stockReservationService;
     private final CouponRepository couponRepository;
@@ -47,7 +46,7 @@ public class CheckoutService {
                            CheckoutTx checkoutTx,
                            CheckoutRecoveryService recoveryService,
                            OrderRepository orderRepository,
-                           ProductRepository productRepository,
+                           ProductCatalogFacts productCatalogFacts,
                            QueueService queueService,
                            StockReservationService stockReservationService,
                            CouponRepository couponRepository,
@@ -57,7 +56,7 @@ public class CheckoutService {
         this.checkoutTx = checkoutTx;
         this.recoveryService = recoveryService;
         this.orderRepository = orderRepository;
-        this.productRepository = productRepository;
+        this.productCatalogFacts = productCatalogFacts;
         this.queueService = queueService;
         this.stockReservationService = stockReservationService;
         this.couponRepository = couponRepository;
@@ -68,7 +67,7 @@ public class CheckoutService {
     /**
      * 주문 생성 — totalAmount를 확정 저장한다(이후 금액 위변조 검증의 기준값). 재고는 차감하지 않는다.
      *
-     * <p>가격은 클라이언트가 보낸 값이 아니라 서버의 {@link Product} 카탈로그에서 조회한다.
+     * <p>가격은 클라이언트가 보낸 값이 아니라 서버의 상품 카탈로그에서 조회한다.
      * 이래야 금액 위변조 검증의 기준값 자체를 신뢰할 수 있다.
      */
     @Transactional
@@ -95,10 +94,10 @@ public class CheckoutService {
         }
         List<OrderItem> items = lines.stream()
                 .map(l -> {
-                    Product product = productRepository.findById(l.productId())
+                    ProductCatalogFacts.OrderableProduct product = productCatalogFacts.findOrderable(l.productId())
                             .orElseThrow(() -> OrderException.productNotFound(l.productId()));
-                    return OrderItem.of(product.getProductId(), product.getName(),
-                            product.getPrice(), l.quantity(), product.getSellerId());
+                    return OrderItem.of(l.productId(), product.name(),
+                            product.price(), l.quantity(), product.sellerId());
                 })
                 .toList();
         CouponTerms coupon = null;
@@ -124,10 +123,10 @@ public class CheckoutService {
      */
     @Transactional
     public CreateOrderResult createSpecialPriceOrder(long userId, long productId, long unitPrice) {
-        Product product = productRepository.findById(productId)
+        ProductCatalogFacts.OrderableProduct product = productCatalogFacts.findOrderable(productId)
                 .orElseThrow(() -> OrderException.productNotFound(productId));
-        OrderItem item = OrderItem.of(product.getProductId(), product.getName(), unitPrice, 1,
-                product.getSellerId());
+        OrderItem item = OrderItem.of(productId, product.name(), unitPrice, 1,
+                product.sellerId());
         return buildAndSaveOrder(userId, List.of(item), null);
     }
 

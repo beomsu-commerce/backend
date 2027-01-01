@@ -8,7 +8,7 @@ import org.springframework.stereotype.Service;
 import java.time.Instant;
 
 /**
- * 방송 특가 주문(R10·R11)을 다른 모듈(live)에 내주는 공개 진입점(ADR-085) — {@link ProductCatalogFacts}와
+ * 방송 특가 주문(R10·R11)을 다른 모듈(live)에 내주는 공개 진입점(ADR-085). catalog의 {@code ProductCatalogFacts}와
  * 같은 이유(order.internal을 직접 참조하면 ModularityTests가 경계 침투로 잡는다)이지만, 이건
  * 읽기가 아니라 <b>쓰기</b>(주문 생성)다. "무엇을 내줄지는 order가 스스로 정한다"는 원칙은
  * 같다 — 가격·수량을 검증 없이 그대로 받지 않는다. 상품 실존 확인과 카탈로그 재고 보호

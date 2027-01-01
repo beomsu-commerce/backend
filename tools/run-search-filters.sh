@@ -40,7 +40,7 @@ start_es() {
 }
 
 bench() {   # $1 모드, 나머지 인자
-  "$JAVA" -Xmx"$BENCH_HEAP" -Dloader.main=com.beomsu.becommerce.order.catalog.search.LuceneScaleBenchmark \
+  "$JAVA" -Xmx"$BENCH_HEAP" -Dloader.main=com.beomsu.becommerce.catalog.search.LuceneScaleBenchmark \
     -cp "$JAR" org.springframework.boot.loader.launch.PropertiesLauncher "$@"
 }
 
